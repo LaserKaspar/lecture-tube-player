@@ -1,0 +1,29 @@
+{
+    "manifest_version": 3,
+    "name": "React Injection Example",
+    "version": "1.0",
+    "description": "Injects a React component into TUWEL OpenCast pages",
+    "content_scripts": [
+        {
+            "matches": [
+                "https://tuwel.tuwien.ac.at/mod/opencast/*"
+            ],
+            "js": [
+                "content.js"
+            ]
+        }
+    ],
+    "web_accessible_resources": [
+        {
+            "resources": [
+                "*"
+            ],
+            "matches": [
+                "https://tuwel.tuwien.ac.at/mod/opencast/*"
+            ]
+        }
+    ],
+    "host_permissions": [
+        "https://tuwel.tuwien.ac.at/*"
+    ]
+}

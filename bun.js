@@ -1,0 +1,70 @@
+#!/usr/bin/env bun
+
+import { $ } from "bun";
+import fs from "fs";
+import path from "path";
+import { createWriteStream } from "fs";
+import archiver from "archiver";
+
+const SRC = "src";
+const DIST = "dist";
+const ZIP_PATH = `${DIST}/firefox-extension.zip`;
+const MANIFEST = `${SRC}/manifest.json`;
+const ICONS = [`${SRC}/icon16.png`, `${SRC}/icon48.png`, `${SRC}/icon128.png`];
+const CSS_ENTRY = `${SRC}/index.css`;
+const CSS_DIST = `${DIST}/index.css`;
+
+async function build() {
+    console.log("🚧 Building extension...");
+
+    // ensure dist exists
+    if (!fs.existsSync(DIST)) fs.mkdirSync(DIST);
+
+    // 1️⃣ process Tailwind CSS with PostCSS
+    if (fs.existsSync(CSS_ENTRY)) {
+        console.log("🖌️  Processing Tailwind CSS...");
+        await $`postcss ${CSS_ENTRY} -o ${CSS_DIST}`;
+    }
+
+    // 2️⃣ bundle React content script
+    console.log("⚛️  Bundling React content script...");
+    await $`bun build ${SRC}/content.tsx --outdir ${DIST} --minify --sourcemap --target browser`;
+
+    // 3️⃣ copy manifest
+    console.log("📄 Copying manifest...");
+    await Bun.write(`${DIST}/manifest.json`, Bun.file(MANIFEST));
+
+    // 4️⃣ copy icons (if present)
+    for (const icon of ICONS) {
+        if (fs.existsSync(icon)) {
+            const dest = path.join(DIST, path.basename(icon));
+            await Bun.write(dest, Bun.file(icon));
+        }
+    }
+
+    console.log("📦 Creating ZIP...");
+
+    // create a new zip stream
+    const zipStream = createWriteStream(ZIP_PATH);
+    const archive = archiver("zip", { zlib: { level: 9 } });
+
+    const zipPromise = new Promise((resolve, reject) => {
+        archive.pipe(zipStream);
+
+        // include only files that are NOT .zip
+        fs.readdirSync(DIST).forEach(file => {
+            if (!file.endsWith(".zip")) {
+                archive.file(path.join(DIST, file), { name: file });
+            }
+        });
+
+        archive.finalize();
+        zipStream.on("close", resolve);
+        archive.on("error", reject);
+    });
+
+    await zipPromise;
+    console.log(`✅ Done! Ready: ${ZIP_PATH}`);
+}
+
+await build();
