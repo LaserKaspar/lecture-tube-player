@@ -6,7 +6,7 @@ import React, {
     forwardRef,
     useImperativeHandle,
 } from "react";
-import { FaPlay, FaPause, FaExpand, FaCompress } from "react-icons/fa";
+import { FaPlay, FaPause, FaExpand, FaCompress, FaVolumeUp } from "react-icons/fa";
 import Hls from "hls.js";
 import "./index.css";
 
@@ -31,6 +31,7 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, onSeek }, ref) => {
     const [speed, setSpeed] = useState(1);
     const [showControls, setShowControls] = useState(true);
     const [isFullscreen, setIsFullscreen] = useState(false);
+    const [volume, setVolume] = useState(1);
 
     const hlsRef = useRef<Hls | null>(null);
     const inactivityTimeoutRef = useRef<number | null>(null);
@@ -153,6 +154,17 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, onSeek }, ref) => {
             videoRef.current.playbackRate = speed;
         }
     }, [speed]);
+
+    useEffect(() => {
+        if (videoRef.current) {
+            videoRef.current.volume = volume;
+        }
+    }, [volume]);
+
+    const handleVolumeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const newVolume = parseFloat(e.target.value);
+        setVolume(newVolume);
+    };
 
     function handleSeek() {
         if (userSeeked.current == false) {
@@ -412,13 +424,11 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, onSeek }, ref) => {
             <video
                 ref={videoRef}
                 className={`w-full h-full max-w-full max-h-full object-contain ${isFullscreen ? "" : "rounded-lg"}`}
-                autoPlay
-                muted
                 playsInline
             />
             {showControls && (
                 <div
-                    className={`absolute bottom-2 left-2 right-2 bg-black bg-opacity-60 rounded-lg p-3 flex items-center space-x-4 text-white select-none`}
+                    className={`absolute bottom-2 left-2 right-2 bg-black bg-opacity-60 rounded-lg p-3 flex items-center gap-4 px-4 py-2pace-x-4 text-white select-none`}
                     onClick={(e) => e.stopPropagation()} // prevent click from propagating (helps to keep controls visible)
                 >
                     {/* Play/Pause */}
@@ -448,6 +458,20 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, onSeek }, ref) => {
                             }`}
                         disabled={isLiveStream}
                     />
+
+                    {/* Volume slider */}
+                    <div className="flex items-center gap-2">
+                        <FaVolumeUp className="text-lg" />
+                        <input
+                            type="range"
+                            min={0}
+                            max={1}
+                            step={0.01}
+                            value={volume}
+                            onChange={handleVolumeChange}
+                            className="w-24 cursor-pointer accent-white"
+                        />
+                    </div>
 
                     {/* Speed selector */}
                     <select

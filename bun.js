@@ -58,9 +58,23 @@ async function build() {
             }
         });
 
-        archive.finalize();
+        zipStream.on("error", (err) => {
+            if (err.code === "EBUSY" || err.code === "EPERM") {
+                console.error(`❌ Cannot write to ${ZIP_PATH} — the file may be locked by another program (e.g. Firefox).`);
+            } else {
+                console.error(`❌ Write stream error for ${ZIP_PATH}:`, err);
+            }
+            reject(err);
+        });
+
+        archive.on("error", (err) => {
+            console.error(`❌ Archiver error:`, err);
+            reject(err);
+        });
+
         zipStream.on("close", resolve);
-        archive.on("error", reject);
+
+        archive.finalize();
     });
 
     await zipPromise;
