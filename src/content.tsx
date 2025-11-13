@@ -1,5 +1,7 @@
 import { createRoot } from "react-dom/client";
-import HLSPlayer from "./HLSPlayer";
+import { createRef, type RefObject } from 'react';
+import HLSPlayer, { PlayerHandle } from "./HLSPlayer";
+import { io, Socket } from 'socket.io-client';
 
 const link = document.createElement("link");
 link.rel = "stylesheet";
@@ -54,29 +56,87 @@ function listenEpisode(): Promise<any> {
 }
 
 /**
- * Get the HLS playlist URL for the presentation stream.
+ * Get the HLS playlist URL and subtitles (if available).
  */
-async function getPlaylistUrl() {
+async function getPlaylistUrl(): Promise<{ hlsUrl: string | undefined; subtitleUrl: string | undefined; }> {
     injectEpisodeReader();
     const episode = await listenEpisode();
     console.log("Episode data:", episode);
 
-    const presentation = episode.streams.find((s: any) => s.content === "presentation");
-    if (!presentation) return null;
+    const presentation = episode.streams.find((s) => s.content === "presentation");
+    if (!presentation) return { hlsUrl: undefined, subtitleUrl: undefined };
 
-    const hlsStream = presentation.sources.hls.find((s: any) => s.master);
-    return hlsStream?.src || null;
+    const hlsStream = presentation.sources.hls.find((s) => s.master);
+    const hlsUrl = hlsStream?.src || null;
+
+    // Find a VTT subtitle track (if available)
+    const subtitle =
+        episode.captions?.find((c) => c.format === "vtt") || null;
+    const subtitleUrl = subtitle?.url || null;
+
+    return { hlsUrl, subtitleUrl };
 }
 
 // Mount React
 async function mountReactInParent(container: HTMLElement) {
-    let playlistUrl = await getPlaylistUrl();
+    let { hlsUrl, subtitleUrl } = await getPlaylistUrl();
 
     const root = createRoot(container);
 
-    // TODO: make watch together work over the background script?
+    if (!hlsUrl)
+        throw new Error("Could not determine a playlist url.");
+
+    const playerRef = createRef<PlayerHandle>();
+
+    const socket = connectSocketIO(playerRef, "default room");
+
+    function onSeek(playing: boolean, progress: number, speed: number) {
+        console.log(playing, progress, speed);
+        socket?.emit('distribute-seek', { playing: playing, progress: progress, speed: speed });
+    }
+
     // TODO: allow passing a list of subtitles and "views" (cameras you can switch between) to the Player
-    root.render(<HLSPlayer src={playlistUrl} />);
+    root.render(<HLSPlayer ref={playerRef} onSeek={onSeek} src={hlsUrl} subtitles={subtitleUrl} />);
+}
+
+function connectSocketIO(playerRef: RefObject<PlayerHandle | null>, watchparty: string) {
+    const socketConnection = io("http://localhost:3001");
+
+    if (watchparty) {
+        socketConnection.on('connect', () => {
+            console.log('Connected to socket server:', socketConnection.id);
+
+            socketConnection.emit('join-room', watchparty, (err: any, response: { playing: boolean, progress: number, speed: number }[]) => {
+                if (err) {
+                    throw err;
+                } else {
+                    const data = response[0];
+                    console.log("Recieved current progress:", data);
+                    playerRef.current?.setProgress(data.playing, data.progress, data.speed);
+                }
+            });
+        });
+
+        socketConnection.on('user-joined', (data) => {
+            console.log('Received user-joined event with data:', data);
+            // Respond or handle as needed
+        });
+
+        socketConnection.on('ask-progress', async (data, callback) => {
+            if (playerRef.current) {
+                const progress = await playerRef.current.getProgress();
+                console.log('Sending Progress', progress);
+                callback(progress);
+            }
+        });
+
+        socketConnection.on('distribute-seek', (data) => {
+            console.log('Received distribute-seek event with data:', data);
+            playerRef.current?.setProgress(data.playing, data.progress, data.speed)
+        });
+    }
+
+    return socketConnection;
 }
 
 // Replace the existing player

@@ -17,10 +17,11 @@ export interface PlayerHandle {
 
 interface PlayerProps {
     src: string;
+    subtitles?: string;
     onSeek?: (playing: boolean, progress: number, speed: number) => void;
 }
 
-export default forwardRef<PlayerHandle, PlayerProps>(({ src, onSeek }, ref) => {
+export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek }, ref) => {
     const videoRef = useRef<HTMLVideoElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
     const clickTimeoutRef = useRef<number | null>(null);
@@ -29,7 +30,7 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, onSeek }, ref) => {
     const [currentTime, setCurrentTime] = useState(0);
     const [duration, setDuration] = useState(0);
     const [speed, setSpeed] = useState(1);
-    const [showControls, setShowControls] = useState(true);
+    const [showControls, setShowControls] = useState(false);
     const [isFullscreen, setIsFullscreen] = useState(false);
     const [volume, setVolume] = useState(1);
 
@@ -69,6 +70,7 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, onSeek }, ref) => {
             }
         }
     }));
+
     useEffect(() => {
         if (Hls.isSupported() && videoRef.current) {
             const hls = new Hls({
@@ -155,6 +157,7 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, onSeek }, ref) => {
         }
     }, [speed]);
 
+    // Set volume on change
     useEffect(() => {
         if (videoRef.current) {
             videoRef.current.volume = volume;
@@ -182,6 +185,22 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, onSeek }, ref) => {
         handleSeek();
     };
 
+    useEffect(() => {
+        if (!videoRef.current) return;
+
+        const textTracks = videoRef.current.textTracks;
+        for (const track of textTracks) {
+            if (track.kind === "subtitles") {
+                for (const cue of track.cues || []) {
+                    if (cue instanceof VTTCue) {
+                        // Move subtitles up when controls are visible
+                        cue.line = showControls ? -3 : -1;
+                    }
+                }
+            }
+        }
+    }, [showControls]);
+
     function findCurrentTime(): number {
         if (videoRef.current === null)
             throw new Error("videoRef is undefined");
@@ -198,7 +217,7 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, onSeek }, ref) => {
         }
         inactivityTimeoutRef.current = window.setTimeout(() => {
             setShowControls(false);
-        }, 3000);
+        }, 1000); // hide controls after one second
     };
 
     // Fullscreen change listener to sync state
@@ -425,7 +444,18 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, onSeek }, ref) => {
                 ref={videoRef}
                 className={`w-full h-full max-w-full max-h-full object-contain ${isFullscreen ? "" : "rounded-lg"}`}
                 playsInline
-            />
+                crossOrigin="anonymous"
+            >
+                {subtitles && (
+                    <track
+                        src={subtitles}
+                        kind="subtitles"
+                        srcLang="en"
+                        label="English"
+                        default
+                    />
+                )}
+            </video>
             {showControls && (
                 <div
                     className={`absolute bottom-2 left-2 right-2 bg-black bg-opacity-60 rounded-lg p-3 flex items-center gap-4 px-4 py-2pace-x-4 text-white select-none`}
@@ -454,8 +484,7 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, onSeek }, ref) => {
                         step={0.1}
                         value={currentTime}
                         onChange={onSeekChange}
-                        className={`flex-grow cursor-pointer h-1 rounded-lg appearance-none bg-gray-500 ${isLiveStream ? "opacity-50 cursor-not-allowed" : ""
-                            }`}
+                        className={`flex-grow cursor-pointer h-1 rounded-lg appearance-none bg-gray-500 ${isLiveStream ? "opacity-50 cursor-not-allowed" : ""}`}
                         disabled={isLiveStream}
                     />
 
