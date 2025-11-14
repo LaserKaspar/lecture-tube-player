@@ -51,7 +51,7 @@ window.addEventListener("message", (event) => {
         }
         console.log("Sending episode to iFrame", pagedata.episode);
 
-        event.source?.postMessage({ type: "SET_PAGE_DATA", data: { episode: pagedata.episode, tugether: pagedata.tugether } }, event.origin);
+        (event.source as Window)?.postMessage({ type: "SET_PAGE_DATA", data: { episode: pagedata.episode, tugether: pagedata.tugether } }, event.origin);
         // Cache for future requests
         (window as any).TUWEL_EPISODE = pagedata.episode;
         return

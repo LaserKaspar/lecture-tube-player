@@ -24,7 +24,7 @@ async function getPlayerParameters(): Promise<{ hlsUrl: string | undefined; subt
         window.addEventListener("message", handler);
     });
 
-    if (!data.episode) return { hlsUrl: undefined, subtitleUrl: undefined, roomCode: undefined };
+    if (!data.episode) return { hlsUrl: undefined, subtitleUrl: undefined, roomCode: null };
 
     console.log(data);
 

@@ -5,7 +5,6 @@ import React, {
     useState,
     forwardRef,
     useImperativeHandle,
-    MouseEventHandler,
 } from "react";
 import { FaPlay, FaPause, FaExpand, FaCompress, FaVolumeUp } from "react-icons/fa";
 import Hls from "hls.js";
