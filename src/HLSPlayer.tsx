@@ -533,7 +533,7 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek }
                     <select
                         value={speed}
                         onChange={handleSpeedChange}
-                        className="bg-black bg-opacity-70 rounded border border-gray-400 text-white px-2 py-1 text-sm"
+                        className="bg-black bg-opacity-70 rounded text-white px-2 py-1 text-sm"
                         aria-label="Playback speed"
                     >
                         {[0.75, 1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3].map((rate) => (

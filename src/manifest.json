@@ -1,8 +1,8 @@
 {
     "manifest_version": 3,
-    "name": "React Injection Example",
+    "name": "Lecture Tube Player",
     "version": "1.0",
-    "description": "Injects a React component into TUWEL OpenCast pages",
+    "description": "Injects a custom player into TUWEL OpenCast pages, fixes navbar not hiding, adds shortcuts and support for watchtogether.",
     "content_scripts": [
         {
             "matches": [
@@ -13,6 +13,11 @@
             ]
         }
     ],
+    "browser_specific_settings": {
+        "gecko": {
+            "id": "react-injection@yourdomain.com"
+        }
+    },
     "web_accessible_resources": [
         {
             "resources": [

@@ -8,7 +8,7 @@ import archiver from "archiver";
 
 const SRC = "src";
 const DIST = "dist";
-const ZIP_PATH = `${DIST}/firefox-extension.zip`;
+const ZIP_PATH = `${DIST}/lecture-tube-player.zip`;
 const MANIFEST = `${SRC}/manifest.json`;
 const PLAYER_FRAME = `${SRC}/player-frame.html`;
 const ICONS = [`${SRC}/icon16.png`, `${SRC}/icon48.png`, `${SRC}/icon128.png`];
@@ -29,9 +29,9 @@ async function build() {
 
     // 2️⃣ bundle React content script
     console.log("⚛️  Bundling React content script...");
-    await $`bun build ${SRC}/content.tsx --outdir ${DIST} --minify --sourcemap --target browser`;
+    await $`bun build ${SRC}/content.tsx --outdir ${DIST} --minify --sourcemap --target browser --env inline`;
 
-    await $`bun build ${SRC}/player-frame.tsx --outdir ${DIST} --minify --sourcemap --target browser`;
+    await $`bun build ${SRC}/player-frame.tsx --outdir ${DIST} --minify --sourcemap --target browser --env inline`;
 
     // 3️⃣ copy manifest
     console.log("📄 Copying manifest...");

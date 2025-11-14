@@ -51,7 +51,7 @@ async function getPlayerParameters(): Promise<{ hlsUrl: string | undefined; subt
     console.log("Rendered Player");
 
     // Connect Socket.IO in iframe (CSP-free)
-    const socket = io("http://localhost:3001");
+    const socket = io(process.env.WATCHTOGETHER);
 
     function onSeek(playing: boolean, progress: number, speed: number) {
         console.log("Seek event:", playing, progress, speed);
