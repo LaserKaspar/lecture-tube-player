@@ -1,1 +1,5 @@
 @import "tailwindcss";
+
+video::cue {
+    font-size: 3em;
+}

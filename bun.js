@@ -10,6 +10,7 @@ const SRC = "src";
 const DIST = "dist";
 const ZIP_PATH = `${DIST}/firefox-extension.zip`;
 const MANIFEST = `${SRC}/manifest.json`;
+const PLAYER_FRAME = `${SRC}/player-frame.html`;
 const ICONS = [`${SRC}/icon16.png`, `${SRC}/icon48.png`, `${SRC}/icon128.png`];
 const CSS_ENTRY = `${SRC}/index.css`;
 const CSS_DIST = `${DIST}/index.css`;
@@ -30,9 +31,12 @@ async function build() {
     console.log("⚛️  Bundling React content script...");
     await $`bun build ${SRC}/content.tsx --outdir ${DIST} --minify --sourcemap --target browser`;
 
+    await $`bun build ${SRC}/player-frame.tsx --outdir ${DIST} --minify --sourcemap --target browser`;
+
     // 3️⃣ copy manifest
     console.log("📄 Copying manifest...");
     await Bun.write(`${DIST}/manifest.json`, Bun.file(MANIFEST));
+    await Bun.write(`${DIST}/player-frame.html`, Bun.file(PLAYER_FRAME));
 
     // 4️⃣ copy icons (if present)
     for (const icon of ICONS) {

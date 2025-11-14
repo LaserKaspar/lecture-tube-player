@@ -1,16 +1,15 @@
-import { createRoot } from "react-dom/client";
-import { createRef, type RefObject } from 'react';
-import HLSPlayer, { PlayerHandle } from "./HLSPlayer";
-import { io, Socket } from 'socket.io-client';
-
 const link = document.createElement("link");
 link.rel = "stylesheet";
 link.href = chrome.runtime.getURL("index.css");
 document.head.appendChild(link);
 
+let pagedata: { episode: any, tugether: string | null } = {
+    episode: undefined,
+    tugether: new URLSearchParams(window.location.search).get("tugether")
+};
+
 /**
- * Inject a script into the page context to expose the episode data
- * and make it available for our content script.
+ * Inject a script into the page context to expose `window.episode`.
  */
 function injectEpisodeReader() {
     const script = document.createElement("script");
@@ -18,12 +17,10 @@ function injectEpisodeReader() {
         (function() {
             function sendEpisode() {
                 if (window.episode) {
-                    window.postMessage({ type: "TUWEL_EPISODE", episode: window.episode }, "*");
+                    window.postMessage({ type: "SET_TUWEL_EPISODE_DATA_FROM_MAIN_PAGE", episode: window.episode }, "*");
                 }
             }
-            // send immediately if already available
             sendEpisode();
-            // also send on load
             window.addEventListener("load", sendEpisode);
         })();
     `;
@@ -31,131 +28,67 @@ function injectEpisodeReader() {
     script.remove();
 }
 
-/**
- * Wait for the episode data via message, or return immediately if already available.
- */
-function listenEpisode(): Promise<any> {
-    return new Promise((resolve) => {
-        // already received?
-        if ((window as any).TUWEL_EPISODE) {
-            resolve((window as any).TUWEL_EPISODE);
-            return;
-        }
-
-        // otherwise wait for the message
-        function handler(event: MessageEvent) {
-            if (event.source === window && event.data?.type === "TUWEL_EPISODE") {
-                window.removeEventListener("message", handler);
-                // cache so next call is immediate
-                (window as any).TUWEL_EPISODE = event.data.episode;
-                resolve(event.data.episode);
-            }
-        }
-        window.addEventListener("message", handler);
-    });
-}
+// Inject the episode reader immediately
+injectEpisodeReader();
 
 /**
- * Get the HLS playlist URL and subtitles (if available).
+ * Listen for requests from the iframe to send episode data.
  */
-async function getPlaylistUrl(): Promise<{ hlsUrl: string | undefined; subtitleUrl: string | undefined; }> {
-    injectEpisodeReader();
-    const episode = await listenEpisode();
-    console.log("Episode data:", episode);
-
-    const presentation = episode.streams.find((s) => s.content === "presentation");
-    if (!presentation) return { hlsUrl: undefined, subtitleUrl: undefined };
-
-    const hlsStream = presentation.sources.hls.find((s) => s.master);
-    const hlsUrl = hlsStream?.src || null;
-
-    // Find a VTT subtitle track (if available)
-    const subtitle =
-        episode.captions?.find((c) => c.format === "vtt") || null;
-    const subtitleUrl = subtitle?.url || null;
-
-    return { hlsUrl, subtitleUrl };
-}
-
-// Mount React
-async function mountReactInParent(container: HTMLElement) {
-    let { hlsUrl, subtitleUrl } = await getPlaylistUrl();
-
-    const root = createRoot(container);
-
-    if (!hlsUrl)
-        throw new Error("Could not determine a playlist url.");
-
-    const playerRef = createRef<PlayerHandle>();
-
-    const socket = connectSocketIO(playerRef, "default room");
-
-    function onSeek(playing: boolean, progress: number, speed: number) {
-        console.log(playing, progress, speed);
-        socket?.emit('distribute-seek', { playing: playing, progress: progress, speed: speed });
+window.addEventListener("message", (event) => {
+    // From the injected script that reads the episode on the current page.
+    if (event.data?.type === "SET_TUWEL_EPISODE_DATA_FROM_MAIN_PAGE") { 
+        pagedata.episode = event.data.episode;
+        console.log("Episode was found and set to", pagedata.episode);
+        return
     }
 
-    // TODO: allow passing a list of subtitles and "views" (cameras you can switch between) to the Player
-    root.render(<HLSPlayer ref={playerRef} onSeek={onSeek} src={hlsUrl} subtitles={subtitleUrl} />);
-}
+    // From the iFrame
+    // TODO: Also send party room
+    if (event.data?.type === "REQUEST_PAGE_DATA") {
+        // Attempt to read cached episode or fallback to window.episode
+        if(pagedata.episode === undefined) {
+            throw new Error("Page was not ready, and no episode is defined yet.")
+        }
+        console.log("Sending episode to iFrame", pagedata.episode);
 
-function connectSocketIO(playerRef: RefObject<PlayerHandle | null>, watchparty: string) {
-    const socketConnection = io("http://localhost:3001");
-
-    if (watchparty) {
-        socketConnection.on('connect', () => {
-            console.log('Connected to socket server:', socketConnection.id);
-
-            socketConnection.emit('join-room', watchparty, (err: any, response: { playing: boolean, progress: number, speed: number }[]) => {
-                if (err) {
-                    throw err;
-                } else {
-                    const data = response[0];
-                    console.log("Recieved current progress:", data);
-                    playerRef.current?.setProgress(data.playing, data.progress, data.speed);
-                }
-            });
-        });
-
-        socketConnection.on('user-joined', (data) => {
-            console.log('Received user-joined event with data:', data);
-            // Respond or handle as needed
-        });
-
-        socketConnection.on('ask-progress', async (data, callback) => {
-            if (playerRef.current) {
-                const progress = await playerRef.current.getProgress();
-                console.log('Sending Progress', progress);
-                callback(progress);
-            }
-        });
-
-        socketConnection.on('distribute-seek', (data) => {
-            console.log('Received distribute-seek event with data:', data);
-            playerRef.current?.setProgress(data.playing, data.progress, data.speed)
-        });
+        event.source?.postMessage({ type: "SET_PAGE_DATA", data: { episode: pagedata.episode, tugether: pagedata.tugether } }, event.origin);
+        // Cache for future requests
+        (window as any).TUWEL_EPISODE = pagedata.episode;
+        return
     }
+});
 
-    return socketConnection;
+/**
+ * Inject an iframe controlled by the extension
+ */
+function injectIframe(container: HTMLElement) {
+    const iframe = document.createElement("iframe");
+    iframe.src = chrome.runtime.getURL("player-frame.html"); // loads extension HTML
+
+    iframe.allowFullscreen = true;
+    iframe.setAttribute("allow", "autoplay; fullscreen");
+
+    iframe.style.aspectRatio = "16 / 9";
+    iframe.style.width = "100%";
+
+    container.appendChild(iframe);
 }
 
-// Replace the existing player
+/**
+ * Replace the existing player by injecting the iframe
+ */
 function replaceOrDisablePlayer() {
     const player = document.getElementById("player-iframe");
     if (!player || !player.parentElement) return;
 
-    const parent = player.parentElement;
+    // Remove custom aspect ratio style
+    player.parentElement.style.removeProperty("--aspect-ratio");
+
+    // Inject our iframe
+    injectIframe(player.parentElement);
 
     // Disable the existing player
-    player.style.pointerEvents = "none";
-    player.style.opacity = "0.5";
-    player.setAttribute("data-disabled-by-extension", "true");
-
-    // Remove custom aspect ratio style
-    parent.style.removeProperty("--aspect-ratio");
-
-    // Mount React player
-    mountReactInParent(parent);
+    player.remove()
 }
 
 replaceOrDisablePlayer();

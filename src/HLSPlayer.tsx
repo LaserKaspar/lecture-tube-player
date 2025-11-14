@@ -5,6 +5,7 @@ import React, {
     useState,
     forwardRef,
     useImperativeHandle,
+    MouseEventHandler,
 } from "react";
 import { FaPlay, FaPause, FaExpand, FaCompress, FaVolumeUp } from "react-icons/fa";
 import Hls from "hls.js";
@@ -24,6 +25,7 @@ interface PlayerProps {
 export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek }, ref) => {
     const videoRef = useRef<HTMLVideoElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
+    const controlsRef = useRef<HTMLDivElement>(null);
     const clickTimeoutRef = useRef<number | null>(null);
 
     const [isPlaying, setIsPlaying] = useState(false);
@@ -37,38 +39,37 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek }
     const hlsRef = useRef<Hls | null>(null);
     const inactivityTimeoutRef = useRef<number | null>(null);
 
-    const userSeeked = useRef(false);
+    const userSeeked = useRef(true);
 
     useImperativeHandle(ref, () => ({
         getProgress: () => {
             if (videoRef.current === null)
                 throw Error("videoRef is null");
 
-            return { playing: !videoRef.current.paused, progress: findCurrentTime() }
+            return { playing: !videoRef.current.paused, progress: videoRef.current.currentTime }
         },
-        setProgress: (playing: boolean, progressInSeconds: number, speed: number) => {
+        setProgress: async (playing: boolean, progressInSeconds: number, speed: number) => {
             userSeeked.current = false;
 
             if (videoRef.current && hlsRef.current) {
                 if (playing)
-                    videoRef.current.play();
+                    await videoRef.current.play();
                 else
-                    videoRef.current.pause();
+                    await videoRef.current.pause();
 
                 // Safely check for valid duration and progress bounds
                 if (progressInSeconds >= 0 && progressInSeconds <= videoRef.current.duration) {
-                    userSeeked.current = false;
                     videoRef.current.currentTime = progressInSeconds;
                     console.log(`Seeking to time: ${progressInSeconds} seconds`);
                 } else {
                     console.warn("Progress (seconds) out of bounds:", progressInSeconds);
                 }
 
-                setSpeed(speed);
+                videoRef.current.playbackRate = speed;
             } else {
                 console.warn('Video or HLS.js not initialized');
             }
-        }
+        },
     }));
 
     useEffect(() => {
@@ -98,14 +99,16 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek }
             //     hls.startLoad();
             // }, 1000);
 
-            videoRef.current.addEventListener("pause", handleSeek);
-            videoRef.current.addEventListener("play", handleSeek);
-            videoRef.current.addEventListener("seeked", handleSeek);
+            // if I ever need this again: userSeeked.current = false
+            // videoRef.current.addEventListener("pause", handleSeek);
+            // videoRef.current.addEventListener("play", handleSeek);
+            // videoRef.current.addEventListener("seeked", handleSeek);
 
             return () => {
-                videoRef.current?.removeEventListener("pause", handleSeek);
-                videoRef.current?.removeEventListener("play", handleSeek);
-                videoRef.current?.removeEventListener("seeked", handleSeek);
+                // if I ever need this again: userSeeked.current = false
+                // videoRef.current?.removeEventListener("pause", handleSeek);
+                // videoRef.current?.removeEventListener("play", handleSeek);
+                // videoRef.current?.removeEventListener("seeked", handleSeek);
                 // clearInterval(interval);
                 hls.destroy();
                 hlsRef.current = null;
@@ -115,7 +118,7 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek }
         }
     }, [src, onSeek]);
 
-    // Update duration and current time
+    // Update duration and current time - UI Updates
     useEffect(() => {
         const video = videoRef.current;
         if (!video) return;
@@ -132,14 +135,25 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek }
             setCurrentTime(video.currentTime);
         };
 
-        const onPlay = () => setIsPlaying(true);
-        const onPause = () => setIsPlaying(false);
+        const onPlay = () => {
+            setIsPlaying(true);
+        };
+
+        const onPause = () => {
+            setIsPlaying(false);
+        };
+
+        const onSpeedUpdate = () => {
+            console.log("Speed will update");
+            setSpeed(video.playbackRate);
+        };
 
         video.addEventListener("loadedmetadata", onLoadedMetadata);
         video.addEventListener("durationchange", onDurationChange);
         video.addEventListener("timeupdate", onTimeUpdate);
         video.addEventListener("play", onPlay);
         video.addEventListener("pause", onPause);
+        video.addEventListener("ratechange", onSpeedUpdate);
 
         return () => {
             video.removeEventListener("loadedmetadata", onLoadedMetadata);
@@ -147,43 +161,66 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek }
             video.removeEventListener("timeupdate", onTimeUpdate);
             video.removeEventListener("play", onPlay);
             video.removeEventListener("pause", onPause);
+            video.removeEventListener("ratechange", onSpeedUpdate);
         };
     }, []);
 
     // Set playback speed on change
     useEffect(() => {
-        if (videoRef.current) {
-            videoRef.current.playbackRate = speed;
-        }
+        if (videoRef.current === null) throw new Error("videoRef not set");
+
+        videoRef.current.playbackRate = speed;
     }, [speed]);
+
+    // User triggered
+    const handleSpeedChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+        if (videoRef.current === null) throw new Error("videoRef not set");
+
+        const newSpeed = parseFloat(e.target.value);
+        videoRef.current.playbackRate = newSpeed;
+        setSpeed(newSpeed);
+
+        userSeeked.current = true;
+        userInteraction();
+    };
 
     // Set volume on change
     useEffect(() => {
-        if (videoRef.current) {
-            videoRef.current.volume = volume;
-        }
+        if (videoRef.current === null) throw new Error("videoRef not set");
+
+        videoRef.current.volume = volume;
     }, [volume]);
 
+    // User triggered
     const handleVolumeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         const newVolume = parseFloat(e.target.value);
         setVolume(newVolume);
+
+        userSeeked.current = true;
     };
 
-    function handleSeek() {
-        if (userSeeked.current == false) {
-            userSeeked.current = true;
-            return;
-        }
+    // Seek video position change
+    // User triggered
+    const handleSeekChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+        if (!videoRef.current) return;
+
+        const newTime = parseFloat(e.target.value);
+        videoRef.current.currentTime = newTime;
+        setCurrentTime(newTime);
+
+        userSeeked.current = true;
+        userInteraction();
+    };
+
+    function userInteraction() {
         if (videoRef.current === null) throw new Error("videoRef not set");
 
-        if (onSeek) onSeek(!videoRef.current.paused, findCurrentTime(), videoRef.current.playbackRate);
+        if (userSeeked.current) {
+            console.log("User seeked");
+            console.trace();
+            if (onSeek) onSeek(!videoRef.current.paused, videoRef.current.currentTime, videoRef.current.playbackRate);
+        }
     }
-
-    const handleSpeedChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-        setSpeed(parseFloat(e.target.value));
-        userSeeked.current = true;
-        handleSeek();
-    };
 
     useEffect(() => {
         if (!videoRef.current) return;
@@ -201,23 +238,34 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek }
         }
     }, [showControls]);
 
-    function findCurrentTime(): number {
-        if (videoRef.current === null)
-            throw new Error("videoRef is undefined");
-
-        const currentTime = videoRef.current.currentTime;
-        return currentTime;
-    }
-
     // Mouse move to show controls, with inactivity timer to hide
-    const handleMouseMove = () => {
-        setShowControls(true);
-        if (inactivityTimeoutRef.current) {
-            window.clearTimeout(inactivityTimeoutRef.current);
+    const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+        // When hovering controls
+        const controlsEl = controlsRef.current;
+        if (controlsEl && controlsEl.contains(e.target as Node)) {
+            setShowControls(true);
+            if (inactivityTimeoutRef.current) clearTimeout(inactivityTimeoutRef.current);
+            return;
         }
+
+        // Hide when mouse doesn't move
+        setShowControls(true);
+        if (inactivityTimeoutRef.current) clearTimeout(inactivityTimeoutRef.current);
+
         inactivityTimeoutRef.current = window.setTimeout(() => {
             setShowControls(false);
-        }, 1000); // hide controls after one second
+        }, 1000);
+    };
+
+    const handleMouseEnter = () => {
+        setShowControls(true);
+        if (inactivityTimeoutRef.current) clearTimeout(inactivityTimeoutRef.current);
+    };
+
+    const handleMouseLeave = () => {
+        inactivityTimeoutRef.current = window.setTimeout(() => {
+            setShowControls(false);
+        }, 1000);
     };
 
     // Fullscreen change listener to sync state
@@ -267,23 +315,22 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek }
     };
 
     // Play/pause toggle
+    // User triggered
     const togglePlay = () => {
         if (!videoRef.current) return;
+
         if (videoRef.current.paused) videoRef.current.play();
         else videoRef.current.pause();
-    };
 
-    // Seek video position change
-    const onSeekChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-        if (!videoRef.current) return;
-        const newTime = parseFloat(e.target.value);
-        videoRef.current.currentTime = newTime;
-        setCurrentTime(newTime);
+        userSeeked.current = true;
+        userInteraction();
     };
 
     // Toggle fullscreen on container
+    // User triggered
     const toggleFullscreen = () => {
         if (!containerRef.current) return;
+
         if (!isFullscreen) {
             if (containerRef.current.requestFullscreen) {
                 containerRef.current.requestFullscreen();
@@ -305,20 +352,9 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek }
                 (document as any).msExitFullscreen();
             }
         }
-    };
 
-    useImperativeHandle(ref, () => ({
-        getProgress: () => ({
-            playing: isPlaying,
-            progress: currentTime,
-        }),
-        setProgress: (playing, progress) => {
-            if (!videoRef.current) return;
-            videoRef.current.currentTime = progress;
-            if (playing) videoRef.current.play();
-            else videoRef.current.pause();
-        },
-    }));
+        userSeeked.current = true;
+    };
 
     // Format time in mm:ss
     const formatTime = (time: number) => {
@@ -337,12 +373,13 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek }
 
             if (!videoRef.current) return;
 
+            userSeeked.current = true;
+
             switch (e.key.toLowerCase()) {
                 case " ":
                     e.preventDefault();
                     togglePlay();
-                    userSeeked.current = true;
-                    handleSeek();
+                    userInteraction();
                     break;
 
                 case "f":
@@ -359,28 +396,24 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek }
                 case "j":
                     e.preventDefault();
                     videoRef.current.currentTime = Math.max(videoRef.current.currentTime - 10, 0);
-                    userSeeked.current = true;
-                    handleSeek();
+                    userInteraction();
                     break;
 
                 case "l":
                     e.preventDefault();
                     videoRef.current.currentTime = Math.min(videoRef.current.currentTime + 10, videoRef.current.duration);
-                    userSeeked.current = true;
-                    handleSeek();
+                    userInteraction();
                     break;
 
                 // speed decrease U, speed increase O
                 case "u":
                     e.preventDefault();
                     setSpeed(prev => Math.max(prev - 0.25, 0.25));
-                    userSeeked.current = true;
                     break;
 
                 case "o":
                     e.preventDefault();
                     setSpeed(prev => Math.min(prev + 0.25, 3));
-                    userSeeked.current = true;
                     break;
 
                 // mute/unmute M
@@ -393,15 +426,13 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek }
                 case "arrowleft":
                     e.preventDefault();
                     videoRef.current.currentTime = Math.max(videoRef.current.currentTime - 5, 0);
-                    userSeeked.current = true;
-                    handleSeek();
+                    userInteraction();
                     break;
 
                 case "arrowright":
                     e.preventDefault();
                     videoRef.current.currentTime = Math.min(videoRef.current.currentTime + 5, videoRef.current.duration);
-                    userSeeked.current = true;
-                    handleSeek();
+                    userInteraction();
                     break;
 
                 // Up/Down arrows for volume 10%
@@ -419,14 +450,7 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek }
 
         window.addEventListener("keydown", handleKeyDown);
         return () => window.removeEventListener("keydown", handleKeyDown);
-    }, [isFullscreen, setSpeed, containerRef, videoRef, handleSeek]);
-
-    useEffect(() => {
-        if (userSeeked.current) {
-            handleSeek();
-            userSeeked.current = false;
-        }
-    }, [speed]);
+    }, [isFullscreen, setSpeed, containerRef, videoRef, userInteraction]);
 
     // Check if stream is live (duration is infinite or very large)
     const isLiveStream = !isFinite(duration) || duration === 0;
@@ -436,6 +460,8 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek }
             ref={containerRef}
             className={`relative w-full bg-black select-none flex justify-center items-center ${isFullscreen ? "fixed inset-0" : "rounded-lg"} ${isFullscreen && !showControls ? "cursor-none" : ""}`}
             onMouseMove={handleMouseMove}
+            onMouseEnter={handleMouseEnter}
+            onMouseLeave={handleMouseLeave}
             onClick={handleClick}
             onDoubleClick={handleDoubleClick}
             style={{ touchAction: "manipulation" }}
@@ -458,6 +484,7 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek }
             </video>
             {showControls && (
                 <div
+                    ref={controlsRef}
                     className={`absolute bottom-2 left-2 right-2 bg-black bg-opacity-60 rounded-lg p-3 flex items-center gap-4 px-4 py-2pace-x-4 text-white select-none`}
                     onClick={(e) => e.stopPropagation()} // prevent click from propagating (helps to keep controls visible)
                 >
@@ -483,7 +510,7 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek }
                         max={isLiveStream ? currentTime || 1 : duration}
                         step={0.1}
                         value={currentTime}
-                        onChange={onSeekChange}
+                        onChange={handleSeekChange}
                         className={`flex-grow cursor-pointer h-1 rounded-lg appearance-none bg-gray-500 ${isLiveStream ? "opacity-50 cursor-not-allowed" : ""}`}
                         disabled={isLiveStream}
                     />
