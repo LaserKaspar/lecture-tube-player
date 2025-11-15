@@ -8,7 +8,9 @@ import React, {
 } from "react";
 import { FaPlay, FaPause, FaExpand, FaCompress, FaVolumeUp } from "react-icons/fa";
 import Hls from "hls.js";
-import "./index.css";
+import TimelineSlider from "./TimelineSlider";
+import VolumeControl from "./VolumeControl";
+import ResizingSelect from "./ResizingSelect";
 
 export interface PlayerHandle {
     getProgress: () => { playing: boolean, progress: number };
@@ -16,15 +18,15 @@ export interface PlayerHandle {
 }
 
 interface PlayerProps {
-    src: string;
-    subtitles?: string;
+    src: string | { url: string, desc: string }[];
+    subtitles?: { id: any, name: string, url: string }[];
     onSeek?: (playing: boolean, progress: number, speed: number) => void;
 }
 
 export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek }, ref) => {
     const videoRef = useRef<HTMLVideoElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
-    const controlsRef = useRef<HTMLDivElement>(null);
+    const controlsRef = useRef<HTMLDivElement[]>([]);
     const clickTimeoutRef = useRef<number | null>(null);
 
     const [isPlaying, setIsPlaying] = useState(false);
@@ -34,6 +36,11 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek }
     const [showControls, setShowControls] = useState(false);
     const [isFullscreen, setIsFullscreen] = useState(false);
     const [volume, setVolume] = useState(1);
+    const [isMuted, setIsMuted] = useState(false);
+    const [trackAnchorTop, setTrackAnchorTop] = useState(false);
+
+    const [activeSource, setActiveSource] = useState(Array.isArray(src) ? src[0].url : src);
+    const [activeSubtitleId, setActiveSubtitleId] = useState<string | undefined>(undefined);
 
     const hlsRef = useRef<Hls | null>(null);
     const inactivityTimeoutRef = useRef<number | null>(null);
@@ -72,13 +79,28 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek }
     }));
 
     useEffect(() => {
+        if (!videoRef.current) return;
+
+        const previousTime = videoRef.current.currentTime;
+        const wasPlaying = !videoRef.current.paused;
+
         if (Hls.isSupported() && videoRef.current) {
             const hls = new Hls({
                 "debug": false
             });
             hlsRef.current = hls;
-            hls.loadSource(src);
+            hls.loadSource(activeSource);
             hls.attachMedia(videoRef.current);
+
+            // When the source changes try to keep the old time 
+            // TODO: This does not seem to work correctly. Play is probably not ready yet and for some reason it resets to the start when play is pressed. maybe because currentTime useState?
+            hls.on(Hls.Events.MANIFEST_PARSED, () => {
+                videoRef.current!.currentTime = previousTime;
+                if (wasPlaying) {
+                    videoRef.current!.play();
+                }
+            });
+
             hls.on(Hls.Events.ERROR, function (event, data) {
                 if (data.fatal) {
                     switch (data.type) {
@@ -113,9 +135,13 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek }
                 hlsRef.current = null;
             };
         } else if (videoRef.current?.canPlayType("application/vnd.apple.mpegurl")) {
-            videoRef.current.src = src;
+            videoRef.current.src = activeSource;
+            videoRef.current.currentTime = currentTime;
+            if (!videoRef.current.paused) {
+                videoRef.current.play().catch(() => { });
+            }
         }
-    }, [src, onSeek]);
+    }, [activeSource, onSeek]);
 
     // Update duration and current time - UI Updates
     useEffect(() => {
@@ -211,6 +237,11 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek }
         userInteraction();
     };
 
+    // User triggered
+    const handleToggleMute = () => {
+        setIsMuted(!isMuted);
+    }
+
     function userInteraction() {
         if (videoRef.current === null) throw new Error("videoRef not set");
 
@@ -221,27 +252,25 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek }
         }
     }
 
-    useEffect(() => {
-        if (!videoRef.current) return;
-
-        const textTracks = videoRef.current.textTracks;
-        for (const track of textTracks) {
-            if (track.kind === "subtitles") {
-                for (const cue of track.cues || []) {
-                    if (cue instanceof VTTCue) {
-                        // Move subtitles up when controls are visible
-                        cue.line = showControls ? -3 : -1;
-                    }
-                }
-            }
-        }
-    }, [showControls]);
-
     // Mouse move to show controls, with inactivity timer to hide
     const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+        // Move Subtitles
+        if (videoRef.current) {
+            const rect = videoRef.current.getBoundingClientRect();
+            const y = e.clientY - rect.top;
+            const height = rect.height;
+
+            if (y > (2 / 3) * height) {
+                // mouse in bottom third
+                setTrackAnchorTop(true);
+            } else if (y < (1 / 3) * height) {
+                // mouse in top third
+                setTrackAnchorTop(false);
+            }
+        };
+
         // When hovering controls
-        const controlsEl = controlsRef.current;
-        if (controlsEl && controlsEl.contains(e.target as Node)) {
+        if (controlsRef.current.some(control => control.contains(e.target as Node))) {
             setShowControls(true);
             if (inactivityTimeoutRef.current) clearTimeout(inactivityTimeoutRef.current);
             return;
@@ -418,7 +447,7 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek }
                 // mute/unmute M
                 case "m":
                     e.preventDefault();
-                    if (videoRef.current) videoRef.current.muted = !videoRef.current.muted;
+                    handleToggleMute();
                     break;
 
                 // Left/Right arrows for seek 5 seconds
@@ -451,6 +480,36 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek }
         return () => window.removeEventListener("keydown", handleKeyDown);
     }, [isFullscreen, setSpeed, containerRef, videoRef, userInteraction]);
 
+    useEffect(() => {
+        if (!videoRef.current) return;
+
+        const textTracks = videoRef.current.textTracks;
+        for (const track of textTracks) {
+            if (track.kind === "subtitles") {
+                for (const cue of track.cues || []) {
+                    if (cue instanceof VTTCue) {
+                        // Move subtitles up when controls are visible
+                        cue.line = trackAnchorTop ? 0 : (showControls ? -4 : -1);
+                    }
+                }
+            }
+        }
+    }, [showControls, trackAnchorTop]);
+
+    const handleSourceChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+        setActiveSource(e.target.value);
+    };
+
+    useEffect(() => {
+        console.log("Updating Tracks", activeSubtitleId)
+        if (!videoRef.current) return;
+
+        const tracks = videoRef.current.textTracks;
+        for (let i = 0; i < tracks.length; i++) {
+            tracks[i].mode = tracks[i].language === activeSubtitleId ? "showing" : "disabled";
+        }
+    }, [activeSubtitleId]);
+
     // Check if stream is live (duration is infinite or very large)
     const isLiveStream = !isFinite(duration) || duration === 0;
 
@@ -467,90 +526,116 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek }
         >
             <video
                 ref={videoRef}
-                className={`w-full h-full max-w-full max-h-full object-contain ${isFullscreen ? "" : "rounded-lg"}`}
+                className={`hlsvideo w-full h-full max-w-full max-h-full object-contain ${isFullscreen ? "" : "rounded-lg"}`}
                 playsInline
                 crossOrigin="anonymous"
+                muted={isMuted}
             >
-                {subtitles && (
-                    <track
-                        src={subtitles}
-                        kind="subtitles"
-                        srcLang="en"
-                        label="English"
-                        default
-                    />
-                )}
-            </video>
-            {showControls && (
-                <div
-                    ref={controlsRef}
-                    className={`absolute bottom-2 left-2 right-2 bg-black bg-opacity-60 rounded-lg p-3 flex items-center gap-4 px-4 py-2pace-x-4 text-white select-none`}
-                    onClick={(e) => e.stopPropagation()} // prevent click from propagating (helps to keep controls visible)
-                >
-                    {/* Play/Pause */}
-                    <button
-                        onClick={togglePlay}
-                        className="text-lg focus:outline-none"
-                        aria-label={isPlaying ? "Pause" : "Play"}
-                    >
-                        {isPlaying ? <FaPause /> : <FaPlay />}
-                    </button>
-
-                    {/* Current time / Duration or Live */}
-                    <div className="text-xs min-w-[40px] tabular-nums">
-                        {formatTime(currentTime)}{" "}
-                        {isLiveStream ? "(Live)" : `/ ${formatTime(duration)}`}
-                    </div>
-
-                    {/* Seek slider */}
-                    <input
-                        type="range"
-                        min={0}
-                        max={isLiveStream ? currentTime || 1 : duration}
-                        step={0.1}
-                        value={currentTime}
-                        onChange={handleSeekChange}
-                        className={`flex-grow cursor-pointer h-1 rounded-lg appearance-none bg-gray-500 ${isLiveStream ? "opacity-50 cursor-not-allowed" : ""}`}
-                        disabled={isLiveStream}
-                    />
-
-                    {/* Volume slider */}
-                    <div className="flex items-center gap-2">
-                        <FaVolumeUp className="text-lg" />
-                        <input
-                            type="range"
-                            min={0}
-                            max={1}
-                            step={0.01}
-                            value={volume}
-                            onChange={handleVolumeChange}
-                            className="w-24 cursor-pointer accent-white"
+                {
+                    subtitles?.map((sub) => (
+                        <track
+                            key={sub.id}
+                            src={sub.url}
+                            kind="subtitles"
+                            srcLang={sub.id}
+                            label={sub.name}
                         />
+                    ))
+                }
+            </video>
+            <style>
+                {`
+            .hlsvideo::cue {
+                font-size: 3vmin;
+            }
+            `}
+            </style>
+            {showControls && (
+                <>
+                    {/* Top-left video-feed select */}
+                    {
+                        Array.isArray(src) ? (
+                            <div
+                                ref={(el) => {
+                                    if (el) controlsRef.current.push(el);
+                                }}
+                                className="absolute top-2 left-2 bg-black bg-opacity-60 rounded-lg p-2 flex items-center gap-2 text-white select-none"
+                                onClick={(e) => e.stopPropagation()} // prevents pauseplay on navbar
+                            >
+                                <ResizingSelect
+                                    value={activeSource}
+                                    onChange={handleSourceChange}
+                                    options={src.map(s => ({ value: s.url, label: s.desc }))}
+                                />
+                            </div>
+                        ) : undefined
+                    }
+
+                    {/* Bottom controls */}
+                    <div
+                        ref={(el) => {
+                            if (el) controlsRef.current.push(el);
+                        }}
+                        className={`absolute bottom-2 left-2 right-2 bg-black bg-opacity-60 rounded-lg p-3 flex items-center gap-4 px-4 py-2pace-x-4 text-white select-none`}
+                        onClick={(e) => e.stopPropagation()} // prevents pauseplay on navbar
+                    >
+                        {/* Play/Pause */}
+                        <button
+                            onClick={togglePlay}
+                            className="cursor-pointer text-lg focus:outline-none"
+                            aria-label={isPlaying ? "Pause" : "Play"}
+                        >
+                            {isPlaying ? <FaPause /> : <FaPlay />}
+                        </button>
+
+                        {/* Current time / Duration or Live */}
+                        <div className="text-xs min-w-[40px] tabular-nums">
+                            {formatTime(currentTime)}{" "}
+                            {isLiveStream ? "(Live)" : `/ ${formatTime(duration)}`}
+                        </div>
+
+                        {/* Seek slider */}
+                        <TimelineSlider
+                            value={currentTime}
+                            max={isLiveStream ? currentTime || 1 : duration}
+                            onChange={handleSeekChange}
+                        />
+
+                        {/* Volume slider */}
+                        <VolumeControl volume={volume} muted={isMuted} onVolumeChange={handleVolumeChange} onToggleMute={handleToggleMute} />
+
+                        {/* Speed selector */}
+                        <ResizingSelect
+                            value={speed}
+                            onChange={handleSpeedChange}
+                            options={[
+                                0.75, 1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3
+                            ].map(rate => ({ value: rate, label: `${rate}x` }))}
+                        />
+
+                        {/* Subtitle selector */}
+                        {subtitles && (
+                            <ResizingSelect
+                                value={activeSubtitleId ?? ""}
+                                onChange={e => { setActiveSubtitleId(e.target.value || undefined) }}
+                                options={[
+                                    { value: "", label: "Subtitles Off" },
+                                    ...subtitles.map(sub => ({ value: sub.id, label: sub.name }))
+                                ]}
+                            />
+                        )}
+
+
+                        {/* Fullscreen toggle */}
+                        <button
+                            onClick={toggleFullscreen}
+                            className="text-lg cursor-pointer focus:outline-none"
+                            aria-label={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
+                        >
+                            {isFullscreen ? <FaCompress /> : <FaExpand />}
+                        </button>
                     </div>
-
-                    {/* Speed selector */}
-                    <select
-                        value={speed}
-                        onChange={handleSpeedChange}
-                        className="bg-black bg-opacity-70 rounded text-white px-2 py-1 text-sm"
-                        aria-label="Playback speed"
-                    >
-                        {[0.75, 1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3].map((rate) => (
-                            <option key={rate} value={rate}>
-                                {rate}x
-                            </option>
-                        ))}
-                    </select>
-
-                    {/* Fullscreen toggle */}
-                    <button
-                        onClick={toggleFullscreen}
-                        className="text-lg focus:outline-none"
-                        aria-label={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
-                    >
-                        {isFullscreen ? <FaCompress /> : <FaExpand />}
-                    </button>
-                </div>
+                </>
             )}
         </div>
     );

@@ -2,18 +2,19 @@ import { createRoot } from "react-dom/client";
 import { createRef, type RefObject } from 'react';
 import HLSPlayer, { PlayerHandle } from "./HLSPlayer";
 import { io } from 'socket.io-client';
+import { Caption, Episode } from "./types/episode";
 
 /**
  * Get the HLS playlist URL and subtitle URL from the page
  * by listening to the content script’s injected episode data.
  */
-async function getPlayerParameters(): Promise<{ hlsUrl: string | undefined; subtitleUrl: string | undefined; roomCode: string | null }> {
+async function getPlayerParameters(): Promise<{ hlsStreams: { desc: string; url: string }[] | undefined; subtitles: { id: any; name: string; url: string; }[] | undefined; roomCode: string | null }> {
     console.log("Fetching Episode Data");
     // Ask the content script to inject episode data if not already available
     window.parent.postMessage({ type: "REQUEST_PAGE_DATA" }, "*");
 
     // Wait for episode data via postMessage
-    const data: { episode: any, tugether: string | null } = await new Promise((resolve) => {
+    const data: { episode: Episode, tugether: string | null } = await new Promise((resolve) => {
         function handler(event: MessageEvent) {
 
             if (event.data?.type === "SET_PAGE_DATA") {
@@ -24,30 +25,43 @@ async function getPlayerParameters(): Promise<{ hlsUrl: string | undefined; subt
         window.addEventListener("message", handler);
     });
 
-    if (!data.episode) return { hlsUrl: undefined, subtitleUrl: undefined, roomCode: null };
+    if (!data.episode) return { hlsStreams: undefined, subtitles: undefined, roomCode: null };
 
     console.log(data);
 
-    // Find the presentation stream
-    const presentation = data.episode.streams.find((s: any) => s.content === "presentation");
-    const hlsStream = presentation?.sources?.hls?.find((s: any) => s.master);
-    const hlsUrl = hlsStream?.src || undefined;
+    // Collect all master HLS streams with content as description
+    const hlsStreams = data.episode.streams
+        .map((s: any) => {
+            const masterHls = s.sources?.hls?.find((src: any) => src.master);
+            if (!masterHls) return null;
+            return {
+                desc: s.content, // e.g., "presentation", "presenter"
+                url: masterHls.src
+            };
+        })
+        .filter(Boolean) as { desc: string; url: string }[];
 
     // Find a VTT subtitle track (if available)
-    const subtitle = data.episode.captions?.find((c: any) => c.format === "vtt");
-    const subtitleUrl = subtitle?.url || undefined;
+    const compatibleSubtitles = data.episode.captions?.filter((c: any) => c.format === "vtt");
+    const subtitles = compatibleSubtitles.map((v) => {
+        return {
+            id: v.lang,
+            name: v.text,
+            url: v.url
+        }
+    });
 
-    return { hlsUrl, subtitleUrl, roomCode: data.tugether };
+    return { hlsStreams, subtitles, roomCode: data.tugether };
 }
 
 (async function mountPlayer() {
     const root = createRoot(document.getElementById("react-root")!);
     const playerRef = createRef<PlayerHandle>();
 
-    const { hlsUrl, subtitleUrl, roomCode } = await getPlayerParameters();
-    if (!hlsUrl) throw new Error("Could not determine a playlist url.");
+    const { hlsStreams, subtitles, roomCode } = await getPlayerParameters();
+    if (!hlsStreams) throw new Error("Could not determine a playlist url.");
 
-    root.render(<HLSPlayer ref={playerRef} onSeek={onSeek} src={hlsUrl} subtitles={subtitleUrl} />);
+    root.render(<HLSPlayer ref={playerRef} onSeek={onSeek} src={hlsStreams} subtitles={subtitles} />);
     console.log("Rendered Player");
 
     // Connect Socket.IO in iframe (CSP-free)
