@@ -1,6 +1,6 @@
 {
     "manifest_version": 3,
-    "name": "Lecture Tube Player",
+    "name": "TUgether",
     "version": "1.0",
     "description": "Injects a custom player into TUWEL OpenCast pages, fixes navbar not hiding, adds shortcuts and support for watchtogether.",
     "content_scripts": [

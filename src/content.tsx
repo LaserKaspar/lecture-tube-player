@@ -49,18 +49,15 @@ window.addEventListener("message", (event) => {
         return
     }
 
-    // From the iFrame
-    // TODO: Also send party room
+    // pagedata request from injected iframe
     if (event.data?.type === "REQUEST_PAGE_DATA") {
         // Attempt to read cached episode or fallback to window.episode
         if (pagedata.episode === undefined) {
             throw new Error("Page was not ready, and no episode is defined yet.")
         }
-        console.log("Sending episode to iFrame", pagedata.episode);
+        console.log("Sending pagedata to iframe", pagedata.episode);
 
         (event.source as Window)?.postMessage({ type: "SET_PAGE_DATA", data: { episode: pagedata.episode, tugether: pagedata.tugether } }, event.origin);
-        // Cache for future requests
-        (window as any).TUWEL_EPISODE = pagedata.episode;
         return
     }
 });
