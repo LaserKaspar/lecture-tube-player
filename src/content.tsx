@@ -1,3 +1,6 @@
+import { icon } from "@fortawesome/fontawesome-svg-core";
+import { faShareNodes } from "@fortawesome/free-solid-svg-icons";
+
 const link = document.createElement("link");
 link.rel = "stylesheet";
 link.href = chrome.runtime.getURL("index.css");
@@ -78,6 +81,37 @@ function injectIframe(container: HTMLElement) {
     container.appendChild(iframe);
 }
 
+function injectShareButton(container: HTMLElement) {
+    const button = document.createElement("button");
+
+    button.appendChild(icon(faShareNodes).node[0]);
+    button.appendChild(document.createTextNode(" Watchtogether"));
+
+    button.style.padding = "0.5rem 1rem";
+    button.style.borderRadius = "4px";
+    button.style.cursor = "pointer";
+    button.style.color = "white";
+    button.style.backgroundColor = "black";
+    button.style.margin = "10px 10px 0px 0px"
+
+    button.addEventListener("click", async () => {
+        const key = Math.random().toString(36).substring(2, 10);
+
+        const url = new URL(window.location.href);
+        url.searchParams.set("tugether", key);
+        try {
+            await navigator.clipboard.writeText(url.toString());
+            button.textContent = "Copied!";
+        } catch (err) {
+            console.error("Failed to copy URL:", err);
+            button.textContent = "Failed to Copy...";
+        }
+        window.location.href = url.toString();
+    });
+
+    container.appendChild(button);
+}
+
 /**
  * Replace the existing player by injecting the iframe
  */
@@ -90,6 +124,7 @@ function replaceOrDisablePlayer() {
 
     // Inject our iframe
     injectIframe(player.parentElement);
+    injectShareButton(player.parentElement);
 
     // Disable the existing player
     player.remove()
