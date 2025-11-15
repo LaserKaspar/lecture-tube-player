@@ -23,29 +23,48 @@ interface PlayerProps {
     onSeek?: (playing: boolean, progress: number, speed: number) => void;
 }
 
+function useLocalStorageState<T>(key: string, defaultValue: T) {
+    const [state, setState] = useState<T>(() => {
+        try {
+            const stored = localStorage.getItem(key);
+            return stored ? JSON.parse(stored) as T : defaultValue;
+        } catch {
+            return defaultValue;
+        }
+    });
+
+    useEffect(() => {
+        try {
+            localStorage.setItem(key, JSON.stringify(state));
+        } catch {
+            // ignore write errors
+        }
+    }, [key, state]);
+
+    return [state, setState] as const;
+}
+
 export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek }, ref) => {
     const videoRef = useRef<HTMLVideoElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
     const controlsRef = useRef<HTMLDivElement[]>([]);
     const clickTimeoutRef = useRef<number | null>(null);
-
-    const [isPlaying, setIsPlaying] = useState(false);
-    const [currentTime, setCurrentTime] = useState(0);
-    const [duration, setDuration] = useState(0);
-    const [speed, setSpeed] = useState(1);
-    const [showControls, setShowControls] = useState(false);
-    const [isFullscreen, setIsFullscreen] = useState(false);
-    const [volume, setVolume] = useState(1);
-    const [isMuted, setIsMuted] = useState(false);
-    const [trackAnchorTop, setTrackAnchorTop] = useState(false);
-
-    const [activeSource, setActiveSource] = useState(Array.isArray(src) ? src[0].url : src);
-    const [activeSubtitleId, setActiveSubtitleId] = useState<string | undefined>(undefined);
-
     const hlsRef = useRef<Hls | null>(null);
     const inactivityTimeoutRef = useRef<number | null>(null);
-
     const userSeeked = useRef(true);
+
+    const [isPlaying, setIsPlaying] = useState(false);
+    const [duration, setDuration] = useState(0);
+    const [showControls, setShowControls] = useState(false);
+    const [isFullscreen, setIsFullscreen] = useState(false);
+    const [trackAnchorTop, setTrackAnchorTop] = useState(false);
+    const [activeSource, setActiveSource] = useState(Array.isArray(src) ? src[0].url : src); // TODO: Might want to persist this as well 
+    
+    const [activeSubtitleId, setActiveSubtitleId] = useLocalStorageState<string | undefined>("hlsplayer-subtitle", undefined);
+    const [currentTime, setCurrentTime] = useLocalStorageState("hlsplayer-playback-" + (Array.isArray(src) ? src[0].url : src), 0);
+    const [speed, setSpeed] = useLocalStorageState("hlsplayer-speed", 1);
+    const [volume, setVolume] = useLocalStorageState("hlsplayer-volume", 1);
+    const [isMuted, setIsMuted] = useLocalStorageState("hlsplayer-muted", false);
 
     useImperativeHandle(ref, () => ({
         getProgress: () => {
@@ -81,25 +100,43 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek }
     useEffect(() => {
         if (!videoRef.current) return;
 
-        const previousTime = videoRef.current.currentTime;
+        // When the source changes try to keep the old time 
+        const previousTime = currentTime || videoRef.current.currentTime;
         const wasPlaying = !videoRef.current.paused;
 
-        if (Hls.isSupported() && videoRef.current) {
+        videoRef.current.addEventListener("canplay", () => {
+            console.log("canplay", currentTime, wasPlaying);
+            if (!videoRef.current) return;
+
+            videoRef.current.currentTime = previousTime;
+            if (wasPlaying) {
+                videoRef.current.play();
+            }
+
+        }, { once: true });
+
+        if (Hls.isSupported()) {
+            if (!hlsRef.current) return;
+
+            hlsRef.current.loadSource(activeSource);
+        } else if (videoRef.current.canPlayType("application/vnd.apple.mpegurl")) {
+            videoRef.current.src = activeSource;
+            videoRef.current.currentTime = currentTime;
+        }
+
+        //TODO: Subtitles break when activeSource is switched
+    }, [activeSource]);
+
+    useEffect(() => {
+        if (!videoRef.current) return;
+
+        if (Hls.isSupported()) {
             const hls = new Hls({
                 "debug": false
             });
             hlsRef.current = hls;
             hls.loadSource(activeSource);
             hls.attachMedia(videoRef.current);
-
-            // When the source changes try to keep the old time 
-            // TODO: This does not seem to work correctly. Play is probably not ready yet and for some reason it resets to the start when play is pressed. maybe because currentTime useState?
-            hls.on(Hls.Events.MANIFEST_PARSED, () => {
-                videoRef.current!.currentTime = previousTime;
-                if (wasPlaying) {
-                    videoRef.current!.play();
-                }
-            });
 
             hls.on(Hls.Events.ERROR, function (event, data) {
                 if (data.fatal) {
@@ -116,10 +153,6 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek }
                 }
             });
 
-            // const interval = setInterval(() => {
-            //     hls.startLoad();
-            // }, 1000);
-
             // if I ever need this again: userSeeked.current = false
             // videoRef.current.addEventListener("pause", handleSeek);
             // videoRef.current.addEventListener("play", handleSeek);
@@ -134,14 +167,11 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek }
                 hls.destroy();
                 hlsRef.current = null;
             };
-        } else if (videoRef.current?.canPlayType("application/vnd.apple.mpegurl")) {
+        } else if (videoRef.current.canPlayType("application/vnd.apple.mpegurl")) {
             videoRef.current.src = activeSource;
             videoRef.current.currentTime = currentTime;
-            if (!videoRef.current.paused) {
-                videoRef.current.play().catch(() => { });
-            }
         }
-    }, [activeSource, onSeek]);
+    }, []);
 
     // Update duration and current time - UI Updates
     useEffect(() => {
@@ -539,6 +569,7 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek }
                             kind="subtitles"
                             srcLang={sub.id}
                             label={sub.name}
+                            default={sub.id === activeSubtitleId}
                         />
                     ))
                 }

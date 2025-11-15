@@ -21,7 +21,7 @@
     "web_accessible_resources": [
         {
             "resources": [
-                "*"
+                "*", "player-frame.html", "player-frame.js"
             ],
             "matches": [
                 "https://tuwel.tuwien.ac.at/mod/opencast/*"

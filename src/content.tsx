@@ -5,7 +5,11 @@ document.head.appendChild(link);
 
 let pagedata: { episode: any, tugether: string | null } = {
     episode: undefined,
-    tugether: new URLSearchParams(window.location.search).get("tugether")
+    tugether: (() => {
+        const params = new URLSearchParams(window.location.search);
+        if (!params.get("tugether")) return null;
+        return (params.get("id") ?? "") + (params.get("tugether") ?? "");
+    })()
 };
 
 /**
@@ -36,7 +40,7 @@ injectEpisodeReader();
  */
 window.addEventListener("message", (event) => {
     // From the injected script that reads the episode on the current page.
-    if (event.data?.type === "SET_TUWEL_EPISODE_DATA_FROM_MAIN_PAGE") { 
+    if (event.data?.type === "SET_TUWEL_EPISODE_DATA_FROM_MAIN_PAGE") {
         pagedata.episode = event.data.episode;
         console.log("Episode was found and set to", pagedata.episode);
         return
@@ -46,7 +50,7 @@ window.addEventListener("message", (event) => {
     // TODO: Also send party room
     if (event.data?.type === "REQUEST_PAGE_DATA") {
         // Attempt to read cached episode or fallback to window.episode
-        if(pagedata.episode === undefined) {
+        if (pagedata.episode === undefined) {
             throw new Error("Page was not ready, and no episode is defined yet.")
         }
         console.log("Sending episode to iFrame", pagedata.episode);
