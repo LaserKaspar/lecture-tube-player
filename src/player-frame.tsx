@@ -1,8 +1,8 @@
 import { createRoot } from "react-dom/client";
-import { createRef, type RefObject } from 'react';
+import { createRef } from 'react';
 import HLSPlayer, { PlayerHandle } from "./HLSPlayer";
 import { io } from 'socket.io-client';
-import { Caption, Episode } from "./types/episode";
+import { Episode } from "./types/episode";
 
 /**
  * Get the HLS playlist URL and subtitle URL from the page
@@ -54,7 +54,9 @@ async function getPlayerParameters(): Promise<{ hlsStreams: { desc: string; url:
     return { hlsStreams, subtitles, roomCode: data.tugether };
 }
 
-(async function mountPlayer() {
+let lastMouseEventSent = 0;
+
+(async function initSelf() {
     const root = createRoot(document.getElementById("react-root")!);
     const playerRef = createRef<PlayerHandle>();
 
@@ -74,7 +76,21 @@ async function getPlayerParameters(): Promise<{ hlsStreams: { desc: string; url:
         }
     }
 
+    function onMouseMove(e: MouseEvent) {
+        const now = performance.now();
+        if (now - lastMouseEventSent < 33) return; // ~30fps
+        lastMouseEventSent = now;
+
+        const xPercent = (e.clientX / window.innerWidth) * 100;
+        const yPercent = (e.clientY / window.innerHeight) * 100;
+
+        console.log(xPercent, yPercent);
+        socket.emit('distribute-cursor', {x: xPercent, y: yPercent});
+    }
+
     if (roomCode) {
+        document.addEventListener("mousemove", onMouseMove);
+
         socket.on('connect', () => {
             console.log('Connected to socket server:', socket.id);
 
@@ -87,6 +103,11 @@ async function getPlayerParameters(): Promise<{ hlsStreams: { desc: string; url:
                     playerRef.current?.setProgress(data.playing, data.progress, data.speed);
                 }
             });
+        });
+
+        socket.on("distribute-cursor", (data: { id: string, x: number, y: number }) => {
+            console.log("Received cursor from server:", data);
+            placeObject(data.id, data.x, data.y);
         });
 
         socket.on("distribute-seek", (data) => {
@@ -111,3 +132,71 @@ async function getPlayerParameters(): Promise<{ hlsStreams: { desc: string; url:
         });
     }
 })();
+
+const cursorPool: Record<string, HTMLElement> = {};
+const cursorHideTimers: Record<string, number> = {};
+
+function createPooledElement(id: string): HTMLElement {
+    const el = document.createElement("div");
+    el.id = `pooled-${id}`;
+    el.style.position = "absolute";
+    el.style.pointerEvents = "none";
+    el.style.width = "20px";
+    el.style.height = "20px";
+    el.style.borderRadius = "50%";
+    el.style.transform = "translate(-50%, -50%)";
+    el.style.borderWidth = "2px"
+    
+    el.style.transition = "left 30ms linear, top 30ms linear";
+    
+    const rand = seededRandomFromString(id);
+    const hue = Math.floor(rand() * 360);
+    el.style.background = `hsla(${hue}, 80%, 60%, 0.2)`;
+    el.style.borderColor = `hsla(${hue}, 80%, 60%, 0.6)`;
+
+    document.body.appendChild(el);
+    return el;
+}
+
+function seededRandomFromString(str: string) {
+    let seed = 0;
+    for (let i = 0; i < str.length; i++) {
+        seed = (seed * 31 + str.charCodeAt(i)) >>> 0;
+    }
+    return mulberry32(seed);
+}
+
+function mulberry32(seed: number) {
+    return function () {
+        seed |= 0;
+        seed = seed + 0x6D2B79F5 | 0;
+        let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+        t ^= t + Math.imul(t ^ t >>> 7, 61 | t);
+        return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+}
+
+function placeObject(id: string, xPercent: number, yPercent: number) {
+    // Get or create element
+    let el = cursorPool[id];
+    if (!el) {
+        el = createPooledElement(id);
+        cursorPool[id] = el;
+    }
+
+    // Show again when moved
+    el.style.opacity = "1";
+
+    // Move it
+    el.style.left = `${Math.max(0, Math.min(100, xPercent))}%`;
+    el.style.top = `${Math.max(0, Math.min(100, yPercent))}%`;
+
+    // Reset hide timer
+    if (cursorHideTimers[id]) {
+        clearTimeout(cursorHideTimers[id]);
+    }
+
+    cursorHideTimers[id] = window.setTimeout(() => {
+        el.style.opacity = "0"; // hide
+    }, 2000);
+}

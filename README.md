@@ -12,6 +12,7 @@ Feedback for the extension is very welcome. I have only tested it in a firefox b
 
 - Remember settings & progress (on a per video basis not globally like the original player)
 - Watchtogether (all party members need the extension)
+  - Cursors are synced too!
 - More granular speed options
 - Keyboard shortcuts
   | Key             | Action                  |
