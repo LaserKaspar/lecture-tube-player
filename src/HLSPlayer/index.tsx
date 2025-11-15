@@ -11,15 +11,22 @@ import Hls from "hls.js";
 import TimelineSlider from "./TimelineSlider";
 import VolumeControl from "./VolumeControl";
 import ResizingSelect from "./ResizingSelect";
+import { VTTCue, WebVTT } from "vtt.js"; // if using vtt.js
 
 export interface PlayerHandle {
     getProgress: () => { playing: boolean, progress: number };
     setProgress: (playing: boolean, progress: number, speed: number) => void;
 }
 
+interface Subtitle {
+    id: string;
+    url: string;
+    name: string;
+}
+
 interface PlayerProps {
     src: string | { url: string, desc: string }[];
-    subtitles?: { id: any, name: string, url: string }[];
+    subtitles?: Subtitle[];
     onSeek?: (playing: boolean, progress: number, speed: number) => void;
 }
 
@@ -58,13 +65,69 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek }
     const [showControls, setShowControls] = useState(false);
     const [isFullscreen, setIsFullscreen] = useState(false);
     const [trackAnchorTop, setTrackAnchorTop] = useState(false);
+
     const [activeSource, setActiveSource] = useState(Array.isArray(src) ? src[0].url : src); // TODO: Might want to persist this as well 
-    
+
+    const [cues, setCues] = useState<VTTCue[]>([]);
+    const [currentSubtitle, setCurrentSubtitle] = useState<string>("");
+
     const [activeSubtitleId, setActiveSubtitleId] = useLocalStorageState<string | undefined>("hlsplayer-subtitle", undefined);
     const [currentTime, setCurrentTime] = useLocalStorageState("hlsplayer-playback-" + (Array.isArray(src) ? src[0].url : src), 0);
     const [speed, setSpeed] = useLocalStorageState("hlsplayer-speed", 1);
     const [volume, setVolume] = useLocalStorageState("hlsplayer-volume", 1);
     const [isMuted, setIsMuted] = useLocalStorageState("hlsplayer-muted", false);
+
+    useEffect(() => {
+        if (!videoRef.current || !subtitles) return;
+
+        if (!activeSubtitleId) {
+            setCues([]);
+            setCurrentSubtitle("");
+            return;
+        }
+
+        let trackController: VTTCue[] = [];
+
+        const loadSubtitle = async (sub: Subtitle) => {
+            const res = await fetch(sub.url);
+            const text = await res.text();
+            const parser = new WebVTT.Parser(window, WebVTT.StringDecoder());
+            const cues: VTTCue[] = [];
+            parser.oncue = (cue: VTTCue) => {
+                cues.push(cue);
+            };
+            parser.parse(text);
+            parser.flush();
+            return cues;
+        };
+
+        const loadActiveSubtitle = async () => {
+            const activeSub = subtitles.find((s) => s.id === activeSubtitleId);
+            if (!activeSub) return;
+            trackController = await loadSubtitle(activeSub);
+            setCues(trackController);
+        };
+
+        loadActiveSubtitle();
+    }, [subtitles, activeSubtitleId]);
+
+    useEffect(() => {
+        if (!videoRef.current || cues.length === 0) {
+            setCurrentSubtitle("");
+            return;
+        }
+
+        const video = videoRef.current;
+
+        const updateSubtitle = () => {
+            const time = video.currentTime;
+            const activeCue = cues.find((cue) => time >= cue.startTime && time <= cue.endTime);
+            setCurrentSubtitle(activeCue?.text || "");
+        };
+
+        video.addEventListener("timeupdate", updateSubtitle);
+        return () => video.removeEventListener("timeupdate", updateSubtitle);
+    }, [cues]);
 
     useImperativeHandle(ref, () => ({
         getProgress: () => {
@@ -284,21 +347,6 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek }
 
     // Mouse move to show controls, with inactivity timer to hide
     const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-        // Move Subtitles
-        if (videoRef.current) {
-            const rect = videoRef.current.getBoundingClientRect();
-            const y = e.clientY - rect.top;
-            const height = rect.height;
-
-            if (y > (2 / 3) * height) {
-                // mouse in bottom third
-                setTrackAnchorTop(true);
-            } else if (y < (1 / 3) * height) {
-                // mouse in top third
-                setTrackAnchorTop(false);
-            }
-        };
-
         // When hovering controls
         if (controlsRef.current.some(control => control.contains(e.target as Node))) {
             setShowControls(true);
@@ -510,35 +558,17 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek }
         return () => window.removeEventListener("keydown", handleKeyDown);
     }, [isFullscreen, setSpeed, containerRef, videoRef, userInteraction]);
 
-    useEffect(() => {
-        if (!videoRef.current) return;
-
-        const textTracks = videoRef.current.textTracks;
-        for (const track of textTracks) {
-            if (track.kind === "subtitles") {
-                for (const cue of track.cues || []) {
-                    if (cue instanceof VTTCue) {
-                        // Move subtitles up when controls are visible
-                        cue.line = trackAnchorTop ? 0 : (showControls ? -4 : -1);
-                    }
-                }
-            }
-        }
-    }, [showControls, trackAnchorTop]);
-
     const handleSourceChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
         setActiveSource(e.target.value);
     };
 
-    useEffect(() => {
-        console.log("Updating Tracks", activeSubtitleId)
-        if (!videoRef.current) return;
+    function handleSubtitleClick(e: React.MouseEvent<HTMLDivElement>) {
+        if (!videoRef.current) return
 
-        const tracks = videoRef.current.textTracks;
-        for (let i = 0; i < tracks.length; i++) {
-            tracks[i].mode = tracks[i].language === activeSubtitleId ? "showing" : "disabled";
-        }
-    }, [activeSubtitleId]);
+        e.stopPropagation();
+        // Move Subtitles
+        setTrackAnchorTop(!trackAnchorTop);
+    }
 
     // Check if stream is live (duration is infinite or very large)
     const isLiveStream = !isFinite(duration) || duration === 0;
@@ -556,31 +586,24 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek }
         >
             <video
                 ref={videoRef}
-                className={`hlsvideo w-full h-full max-w-full max-h-full object-contain ${isFullscreen ? "" : "rounded-lg"}`}
+                className={`w-full h-full max-w-full max-h-full object-contain ${isFullscreen ? "" : "rounded-lg"}`}
                 playsInline
                 crossOrigin="anonymous"
                 muted={isMuted}
+            />
+
+            {/* Render subtitles manually */}
+            <div
+                className="px-5 bg-black/50 absolute left-1/2 transform -translate-x-1/2 text-center text-white text-lg drop-shadow-lg whitespace-pre-line"
+                style={{
+                    top: trackAnchorTop ? "5px" : undefined, // mimic line = 0
+                    bottom: trackAnchorTop ? undefined : showControls ? "65px" : "5px", // mimic negative line offset
+                }}
+                onClick={handleSubtitleClick}
             >
-                {
-                    subtitles?.map((sub) => (
-                        <track
-                            key={sub.id}
-                            src={sub.url}
-                            kind="subtitles"
-                            srcLang={sub.id}
-                            label={sub.name}
-                            default={sub.id === activeSubtitleId}
-                        />
-                    ))
-                }
-            </video>
-            <style>
-                {`
-            .hlsvideo::cue {
-                font-size: 3vmin;
-            }
-            `}
-            </style>
+                {currentSubtitle}
+            </div>
+
             {showControls && (
                 <>
                     {/* Top-left video-feed select */}
