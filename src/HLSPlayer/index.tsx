@@ -11,9 +11,11 @@ import Hls from "hls.js";
 import TimelineSlider from "./TimelineSlider";
 import VolumeControl from "./VolumeControl";
 import ResizingSelect from "./ResizingSelect";
-import { VTTCue, WebVTT } from "vtt.js"; // if using vtt.js
+import { VTTCue, WebVTT } from "vtt.js"; //TODO: Add types
 
 export interface PlayerHandle {
+    videoRef: HTMLVideoElement | null,
+    containerRef: HTMLDivElement  | null,
     getProgress: () => { playing: boolean, progress: number };
     setProgress: (playing: boolean, progress: number, speed: number) => void;
 }
@@ -130,6 +132,8 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek }
     }, [cues]);
 
     useImperativeHandle(ref, () => ({
+        videoRef: videoRef.current,
+        containerRef: containerRef.current,
         getProgress: () => {
             if (videoRef.current === null)
                 throw Error("videoRef is null");
@@ -576,7 +580,7 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek }
     return (
         <div
             ref={containerRef}
-            className={`relative w-full bg-black select-none flex justify-center items-center ${isFullscreen ? "fixed inset-0" : "rounded-lg"} ${isFullscreen && !showControls ? "cursor-none" : ""}`}
+            className={`overflow-hidden relative w-full bg-black select-none flex justify-center items-center ${isFullscreen ? "fixed inset-0" : "rounded-lg"} ${isFullscreen && !showControls ? "cursor-none" : ""}`}
             onMouseMove={handleMouseMove}
             onMouseEnter={handleMouseEnter}
             onMouseLeave={handleMouseLeave}

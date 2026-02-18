@@ -57,14 +57,19 @@ async function getPlayerParameters(): Promise<{ hlsStreams: { desc: string; url:
 let lastMouseEventSent = 0;
 
 (async function initSelf() {
-    const root = createRoot(document.getElementById("react-root")!);
+    const rootElement = document.getElementById("react-root")!;
+
+    const reactRoot = createRoot(rootElement);
     const playerRef = createRef<PlayerHandle>();
 
     const { hlsStreams, subtitles, roomCode } = await getPlayerParameters();
     if (!hlsStreams) throw new Error("Could not determine a playlist url.");
 
-    root.render(<HLSPlayer ref={playerRef} onSeek={onSeek} src={hlsStreams} subtitles={subtitles} />);
+    reactRoot.render(<HLSPlayer ref={playerRef} onSeek={onSeek} src={hlsStreams} subtitles={subtitles} />);
     console.log("Rendered Player");
+
+    let contentWidth: number;
+    let contentHeight: number;
 
     // Connect Socket.IO in iframe (CSP-free)
     const socket = io(process.env.WATCHTOGETHER);
@@ -81,11 +86,49 @@ let lastMouseEventSent = 0;
         if (now - lastMouseEventSent < 33) return; // ~30fps
         lastMouseEventSent = now;
 
-        const xPercent = (e.clientX / window.innerWidth) * 100;
-        const yPercent = (e.clientY / window.innerHeight) * 100;
+        const video = playerRef.current?.videoRef;
+
+        if (!video) {
+            throw new Error('No video tag found in parent');
+        }
+
+        // Video element on screen
+        const rect = video.getBoundingClientRect();
+        const clientX = e.clientX - rect.left;
+        const clientY = e.clientY - rect.top;
+
+        // Aspect ratio of the video content
+        const videoAspect = video.videoWidth / video.videoHeight;
+        const rectAspect = rect.width / rect.height;
+
+        contentWidth = rect.width;
+        contentHeight = rect.height;
+        let offsetX = 0;
+        let offsetY = 0;
+
+        // Letterboxing/pillarboxing correction
+        if (rectAspect > videoAspect) {
+            // Pillarbox: element is wider than video
+            contentHeight = rect.height;
+            contentWidth = rect.height * videoAspect;
+            offsetX = (rect.width - contentWidth) / 2;
+        } else {
+            // Letterbox: element is taller than video
+            contentWidth = rect.width;
+            contentHeight = rect.width / videoAspect;
+            offsetY = (rect.height - contentHeight) / 2;
+        }
+
+        // Coordinates relative to actual video content
+        const x = clientX - offsetX;
+        const y = clientY - offsetY;
+
+        // Percentages relative to center of video
+        const xPercent = ((x - contentWidth / 2) / contentWidth) * 100;
+        const yPercent = ((y - contentHeight / 2) / contentHeight) * 100;
 
         console.log(xPercent, yPercent);
-        socket.emit('distribute-cursor', {x: xPercent, y: yPercent});
+        socket.emit('distribute-cursor', { x: xPercent, y: yPercent });
     }
 
     if (roomCode) {
@@ -107,7 +150,8 @@ let lastMouseEventSent = 0;
 
         socket.on("distribute-cursor", (data: { id: string, x: number, y: number }) => {
             console.log("Received cursor from server:", data);
-            placeObject(data.id, data.x, data.y);
+
+            placeObject(data.id, data.x, data.y, playerRef.current?.containerRef!, contentWidth, contentHeight);
         });
 
         socket.on("distribute-seek", (data) => {
@@ -136,7 +180,7 @@ let lastMouseEventSent = 0;
 const cursorPool: Record<string, HTMLElement> = {};
 const cursorHideTimers: Record<string, number> = {};
 
-function createPooledElement(id: string): HTMLElement {
+function createPooledElement(id: string, parent: HTMLElement): HTMLElement {
     const el = document.createElement("div");
     el.id = `pooled-${id}`;
     el.style.position = "absolute";
@@ -146,15 +190,15 @@ function createPooledElement(id: string): HTMLElement {
     el.style.borderRadius = "50%";
     el.style.transform = "translate(-50%, -50%)";
     el.style.borderWidth = "2px"
-    
+
     el.style.transition = "left 30ms linear, top 30ms linear";
-    
+
     const rand = seededRandomFromString(id);
     const hue = Math.floor(rand() * 360);
     el.style.background = `hsla(${hue}, 80%, 60%, 0.2)`;
     el.style.borderColor = `hsla(${hue}, 80%, 60%, 0.6)`;
 
-    document.body.appendChild(el);
+    parent.appendChild(el);
     return el;
 }
 
@@ -166,6 +210,7 @@ function seededRandomFromString(str: string) {
     return mulberry32(seed);
 }
 
+// deterministic random color for each user, synced for all users
 function mulberry32(seed: number) {
     return function () {
         seed |= 0;
@@ -176,20 +221,26 @@ function mulberry32(seed: number) {
     };
 }
 
-function placeObject(id: string, xPercent: number, yPercent: number) {
+function placeObject(id: string, xPercent: number, yPercent: number, parent: HTMLElement, contentWidth: number, contentHeight: number) {
     // Get or create element
     let el = cursorPool[id];
     if (!el) {
-        el = createPooledElement(id);
+        el = createPooledElement(id, parent);
         cursorPool[id] = el;
     }
 
     // Show again when moved
     el.style.opacity = "1";
 
-    // Move it
-    el.style.left = `${Math.max(0, Math.min(100, xPercent))}%`;
-    el.style.top = `${Math.max(0, Math.min(100, yPercent))}%`;
+    // parentRect is the parent container of the video
+    const parentRect = parent.getBoundingClientRect();
+
+    // Scale percentages relative to video content
+    const cursorX = parentRect.left + parentRect.width / 2 + (xPercent / 100) * contentWidth;
+    const cursorY = parentRect.top + parentRect.height / 2 + (yPercent / 100) * contentHeight;
+
+    el.style.left = `${cursorX}px`;
+    el.style.top = `${cursorY}px`;
 
     // Reset hide timer
     if (cursorHideTimers[id]) {

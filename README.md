@@ -14,6 +14,7 @@ Feedback for the extension is very welcome. I have only tested it in a firefox b
 - Watchtogether (all party members need the extension)
   - Cursors are synced too!
 - More granular speed options
+- Subtitles (Click them if they cover content, and they will move.)
 - Keyboard shortcuts
   | Key             | Action                  |
   | --------------- | ----------------------- |
@@ -33,5 +34,4 @@ Add the extension in about:debugging for testing in firefox
 
 ```
 bun run build
-bun run watch
 ```
