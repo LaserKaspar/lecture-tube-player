@@ -8,7 +8,11 @@ The player will then sync progress, pause/play and speed between the clients. (T
 
 Feedback for the extension is very welcome. I have only tested it in a firefox based browser, if you need another browser, open an issue.
 
-## Features
+## How it looks
+
+![example image](media/example.png)
+
+## What it does - Features
 
 - Remember settings & progress (on a per video basis not globally like the original player)
 - Watchtogether (all party members need the extension)
@@ -28,10 +32,23 @@ Feedback for the extension is very welcome. I have only tested it in a firefox b
   | Arrow Down      | Decrease volume         |
   | M               | Mute / Unmute           |
 
-## Building / Debugging
+## How to get it - Building
 
-Add the extension in about:debugging for testing in firefox
+This extension is tested with firefox, but it might also work with other browsers as extensions are somewhat standardized, if not please open an issue.
+
+You might need to disable signatures to install unsigned extensions in about:config.
+```
+xpinstall.signatures.required = false
+```
+
+To build the extension, you run
 
 ```
 bun run build
 ```
+
+After building you will get a .zip file in the newly created dist folder.
+
+You can also get the extension via the github release.
+
+Add the extension in about:debugging for testing. Or install it normally via file.
