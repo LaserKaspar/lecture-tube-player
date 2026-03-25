@@ -57,7 +57,7 @@ window.addEventListener("message", (event) => {
         }
         console.log("Sending pagedata to iframe", pagedata.episode);
 
-        (event.source as Window)?.postMessage({ type: "SET_PAGE_DATA", data: { episode: pagedata.episode, tugether: pagedata.tugether } }, event.origin);
+        (event.source as Window)?.postMessage({ type: "SET_PAGE_DATA", data: { episode: pagedata.episode, tugether: pagedata.tugether, playerid: window.location.href } }, event.origin);
         return
     }
 });

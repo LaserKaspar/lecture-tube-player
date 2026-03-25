@@ -1,6 +1,6 @@
 import { createRoot } from "react-dom/client";
 import { createRef } from 'react';
-import HLSPlayer, { PlayerHandle } from "./HLSPlayer";
+import HLSPlayer, { PlayerHandle, StorageType } from "./HLSPlayer";
 import { io } from 'socket.io-client';
 import { Episode } from "./types/episode";
 
@@ -8,13 +8,13 @@ import { Episode } from "./types/episode";
  * Get the HLS playlist URL and subtitle URL from the page
  * by listening to the content script’s injected episode data.
  */
-async function getPlayerParameters(): Promise<{ hlsStreams: { desc: string; url: string }[] | undefined; subtitles: { id: any; name: string; url: string; }[] | undefined; roomCode: string | null }> {
+async function getPlayerParameters(): Promise<{ hlsStreams: { desc: string; url: string }[] | undefined; subtitles: { id: any; name: string; url: string; }[] | undefined; roomCode: string | null; videoid: string }> {
     console.log("Fetching Episode Data");
     // Ask the content script to inject episode data if not already available
     window.parent.postMessage({ type: "REQUEST_PAGE_DATA" }, "*");
 
     // Wait for episode data via postMessage
-    const data: { episode: Episode, tugether: string | null } = await new Promise((resolve) => {
+    const data: { episode: Episode, tugether: string | null, playerid: string } = await new Promise((resolve) => {
         function handler(event: MessageEvent) {
 
             if (event.data?.type === "SET_PAGE_DATA") {
@@ -25,7 +25,7 @@ async function getPlayerParameters(): Promise<{ hlsStreams: { desc: string; url:
         window.addEventListener("message", handler);
     });
 
-    if (!data.episode) return { hlsStreams: undefined, subtitles: undefined, roomCode: null };
+    if (!data.episode) return { hlsStreams: undefined, subtitles: undefined, roomCode: null, videoid: "" };
 
     console.log(data);
 
@@ -51,7 +51,7 @@ async function getPlayerParameters(): Promise<{ hlsStreams: { desc: string; url:
         }
     });
 
-    return { hlsStreams, subtitles, roomCode: data.tugether };
+    return { hlsStreams, subtitles, roomCode: data.tugether, videoid: data.playerid };
 }
 
 let lastMouseEventSent = 0;
@@ -62,10 +62,11 @@ let lastMouseEventSent = 0;
     const reactRoot = createRoot(rootElement);
     const playerRef = createRef<PlayerHandle>();
 
-    const { hlsStreams, subtitles, roomCode } = await getPlayerParameters();
+    const { hlsStreams, subtitles, roomCode, videoid } = await getPlayerParameters();
     if (!hlsStreams) throw new Error("Could not determine a playlist url.");
 
-    reactRoot.render(<HLSPlayer ref={playerRef} onSeek={onSeek} src={hlsStreams} subtitles={subtitles} />);
+    console.log("VideoID", videoid);
+    reactRoot.render(<HLSPlayer ref={playerRef} onSeek={onSeek} src={hlsStreams} subtitles={subtitles} videoid={videoid} storageType={StorageType.ExtensionStorage} />);
     console.log("Rendered Player");
 
     let contentWidth: number;

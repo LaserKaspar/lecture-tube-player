@@ -29,7 +29,8 @@ async function build() {
 
     // 2️⃣ bundle React content script
     console.log("⚛️  Bundling React content script...");
-    await $`bun build ${SRC}/content.tsx --outdir ${DIST} --minify --sourcemap --target browser --env inline`;
+    await $`bun build ${SRC}/content-list.tsx --outdir ${DIST} --minify --sourcemap --target browser --env inline`;
+    await $`bun build ${SRC}/content-player.tsx --outdir ${DIST} --minify --sourcemap --target browser --env inline`;
 
     await $`bun build ${SRC}/player-frame.tsx --outdir ${DIST} --minify --sourcemap --target browser --env inline`;
 

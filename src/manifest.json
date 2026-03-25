@@ -9,7 +9,16 @@
                 "https://tuwel.tuwien.ac.at/mod/opencast/*"
             ],
             "js": [
-                "content.js"
+                "content-player.js",
+                "content-list.js"
+            ]
+        },
+                {
+            "matches": [
+                "https://tuwel.tuwien.ac.at/course/*"
+            ],
+            "js": [
+                "content-list.js"
             ]
         }
     ],
@@ -21,12 +30,17 @@
     "web_accessible_resources": [
         {
             "resources": [
-                "*", "player-frame.html", "player-frame.js"
+                "player-frame.css",
+                "player-frame.html",
+                "player-frame.js"
             ],
             "matches": [
                 "https://tuwel.tuwien.ac.at/mod/opencast/*"
             ]
         }
+    ],
+    "permissions": [
+        "storage"
     ],
     "host_permissions": [
         "https://tuwel.tuwien.ac.at/*"

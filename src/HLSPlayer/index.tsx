@@ -15,9 +15,15 @@ import { VTTCue, WebVTT } from "vtt.js"; //TODO: Add types
 
 export interface PlayerHandle {
     videoRef: HTMLVideoElement | null,
-    containerRef: HTMLDivElement  | null,
+    containerRef: HTMLDivElement | null,
     getProgress: () => { playing: boolean, progress: number };
     setProgress: (playing: boolean, progress: number, speed: number) => void;
+}
+
+export enum StorageType {
+    NoStorage,
+    LocalStorage,
+    ExtensionStorage,
 }
 
 interface Subtitle {
@@ -30,9 +36,16 @@ interface PlayerProps {
     src: string | { url: string, desc: string }[];
     subtitles?: Subtitle[];
     onSeek?: (playing: boolean, progress: number, speed: number) => void;
+    videoid?: string; // id which is used to store video specific settings
+    storageType?: StorageType.ExtensionStorage,
 }
 
-function useLocalStorageState<T>(key: string, defaultValue: T) {
+function useNoStorageState<T>(_key: string, defaultValue: T, _overwriteDuringLoading = false) {
+    const [state, setState] = useState<T>(defaultValue);
+    return [state, setState, true] as const;
+}
+
+function useLocalStorageState<T>(key: string, defaultValue: T, _overwriteDuringLoading = false) {
     const [state, setState] = useState<T>(() => {
         try {
             const stored = localStorage.getItem(key);
@@ -50,10 +63,64 @@ function useLocalStorageState<T>(key: string, defaultValue: T) {
         }
     }, [key, state]);
 
-    return [state, setState] as const;
+    return [state, setState, true] as const;
 }
 
-export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek }, ref) => {
+/**
+ * 
+ * @param key 
+ * @param defaultValue 
+ * @param overwriteDuringLoading if a write comes in when it was not loaded yet discard load
+ * @returns 
+ */
+export function useExtensionStorageState<T>(key: string, defaultValue: T, overwriteDuringLoading = false) {
+    const [state, setStateInternal] = useState<T>(defaultValue);
+    const [loaded, setLoaded] = useState(false);
+    const loadedRef = useRef(false);
+
+    useEffect(() => {
+        loadedRef.current = loaded;
+    }, [loaded]);
+
+    useEffect(() => {
+        if (typeof chrome === "undefined" || !chrome.storage?.local) {
+            loadedRef.current = true;
+            setLoaded(true);
+            return;
+        }
+
+        chrome.storage.local.get([key], (result: Record<string, T>) => {
+            const storedValue = result[key];
+
+            if (storedValue !== undefined) {
+                if (!overwriteDuringLoading) {
+                    setStateInternal(storedValue);
+                }
+            }
+
+            loadedRef.current = true;
+            setLoaded(true);
+        });
+    }, [key, overwriteDuringLoading]);
+
+    useEffect(() => {
+        if (!loadedRef.current) return;
+        if (typeof chrome !== "undefined" && chrome.storage?.local) {
+            chrome.storage.local.set({ [key]: state });
+            console.log("set", key, state);
+        }
+    }, [key, state]);
+
+    const setState = (value: T | ((prev: T) => T)) => {
+        if (overwriteDuringLoading || loadedRef.current) {
+            setStateInternal(value);
+        }
+    };
+
+    return [state, setState, loaded] as const;
+}
+
+export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek, videoid, storageType = StorageType.NoStorage }, ref) => {
     const videoRef = useRef<HTMLVideoElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
     const controlsRef = useRef<HTMLDivElement[]>([]);
@@ -63,21 +130,37 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek }
     const userSeeked = useRef(true);
 
     const [isPlaying, setIsPlaying] = useState(false);
-    const [duration, setDuration] = useState(0);
     const [showControls, setShowControls] = useState(false);
     const [isFullscreen, setIsFullscreen] = useState(false);
     const [trackAnchorTop, setTrackAnchorTop] = useState(false);
 
-    const [activeSource, setActiveSource] = useState(Array.isArray(src) ? src[0].url : src); // TODO: Might want to persist this as well 
+    const [activeSource, setActiveSource] = useState(Array.isArray(src) ? src[0].url : src); // TODO: Might want to persist this (id of selected stream) as well 
 
     const [cues, setCues] = useState<VTTCue[]>([]);
     const [currentSubtitle, setCurrentSubtitle] = useState<string>("");
 
-    const [activeSubtitleId, setActiveSubtitleId] = useLocalStorageState<string | undefined>("hlsplayer-subtitle", undefined);
-    const [currentTime, setCurrentTime] = useLocalStorageState("hlsplayer-playback-" + (Array.isArray(src) ? src[0].url : src), 0);
-    const [speed, setSpeed] = useLocalStorageState("hlsplayer-speed", 1);
-    const [volume, setVolume] = useLocalStorageState("hlsplayer-volume", 1);
-    const [isMuted, setIsMuted] = useLocalStorageState("hlsplayer-muted", false);
+    let useActiveStorageState: typeof useExtensionStorageState;
+
+    switch (storageType) {
+        case StorageType.LocalStorage:
+            useActiveStorageState = useLocalStorageState;
+            break;
+        case StorageType.ExtensionStorage:
+            useActiveStorageState = useExtensionStorageState;
+            break;
+        case StorageType.NoStorage:
+            useActiveStorageState = useNoStorageState;
+            break;
+        default:
+            useActiveStorageState = useLocalStorageState;
+    }
+
+    const [activeSubtitleId, setActiveSubtitleId] = useActiveStorageState<string | undefined>("hlsplayer-subtitle", undefined);
+    const [currentTime, setCurrentTime, currentTimeLoaded] = useActiveStorageState("hlsplayer-playback-" + (videoid ? videoid : (Array.isArray(src) ? src[0].url : src)), 0);
+    const [duration, setDuration] = useActiveStorageState("hlsplayer-duration-" + (videoid ? videoid : (Array.isArray(src) ? src[0].url : src)), 0, true);
+    const [speed, setSpeed] = useActiveStorageState("hlsplayer-speed", 1);
+    const [volume, setVolume] = useActiveStorageState("hlsplayer-volume", 1);
+    const [isMuted, setIsMuted] = useActiveStorageState("hlsplayer-muted", false);
 
     useEffect(() => {
         if (!videoRef.current || !subtitles) return;
@@ -169,6 +252,7 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek }
 
         // When the source changes try to keep the old time 
         const previousTime = currentTime || videoRef.current.currentTime;
+        videoRef.current.currentTime = currentTime;
         const wasPlaying = !videoRef.current.paused;
 
         videoRef.current.addEventListener("canplay", () => {
@@ -192,7 +276,7 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek }
         }
 
         //TODO: Subtitles break when activeSource is switched
-    }, [activeSource]);
+    }, [activeSource, currentTimeLoaded]);
 
     useEffect(() => {
         if (!videoRef.current) return;
