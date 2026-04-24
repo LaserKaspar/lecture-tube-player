@@ -56,8 +56,12 @@ window.addEventListener("message", (event) => {
             throw new Error("Page was not ready, and no episode is defined yet.")
         }
         console.log("Sending pagedata to iframe", pagedata.episode);
+        
+        const url = new URL(window.location.href);
+        const pageId = url.searchParams.get('id');
+        const episodeId = url.searchParams.get('e');
 
-        (event.source as Window)?.postMessage({ type: "SET_PAGE_DATA", data: { episode: pagedata.episode, tugether: pagedata.tugether, playerid: window.location.href } }, event.origin);
+        (event.source as Window)?.postMessage({ type: "SET_PAGE_DATA", data: { episode: pagedata.episode, tugether: pagedata.tugether, playerid: `${pageId}-${episodeId}` } }, event.origin);
         return
     }
 });
