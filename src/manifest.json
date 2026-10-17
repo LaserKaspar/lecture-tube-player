@@ -32,10 +32,11 @@
             "resources": [
                 "player-frame.css",
                 "player-frame.html",
-                "player-frame.js"
+                "player-frame.js",
+                "episode-injector.js"
             ],
             "matches": [
-                "https://tuwel.tuwien.ac.at/mod/opencast/*"
+                "https://tuwel.tuwien.ac.at/*"
             ]
         }
     ],

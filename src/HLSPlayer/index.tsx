@@ -20,12 +20,6 @@ export interface PlayerHandle {
     setProgress: (playing: boolean, progress: number, speed: number) => void;
 }
 
-export enum StorageType {
-    NoStorage,
-    LocalStorage,
-    ExtensionStorage,
-}
-
 interface Subtitle {
     id: string;
     url: string;
@@ -37,15 +31,29 @@ interface PlayerProps {
     subtitles?: Subtitle[];
     onSeek?: (playing: boolean, progress: number, speed: number) => void;
     videoid?: string; // id which is used to store video specific settings
-    storageType?: StorageType.ExtensionStorage,
+    storageType?: typeof useExtensionStorageState,
 }
 
-function useNoStorageState<T>(_key: string, defaultValue: T, _overwriteDuringLoading = false) {
+/**
+ * Don't store settings & progress at all
+ * @param key 
+ * @param defaultValue 
+ * @param overwriteDuringLoading if a write comes in when it was not loaded yet discard load
+ * @returns 
+ */
+export function useNoStorageState<T>(_key: string, defaultValue: T, _overwriteDuringLoading = false) {
     const [state, setState] = useState<T>(defaultValue);
     return [state, setState, true] as const;
 }
 
-function useLocalStorageState<T>(key: string, defaultValue: T, _overwriteDuringLoading = false) {
+/**
+ * Store settings & progress in local storage
+ * @param key 
+ * @param defaultValue 
+ * @param overwriteDuringLoading if a write comes in when it was not loaded yet discard load
+ * @returns 
+ */
+export function useLocalStorageState<T>(key: string, defaultValue: T, _overwriteDuringLoading = false) {
     const [state, setState] = useState<T>(() => {
         try {
             const stored = localStorage.getItem(key);
@@ -67,7 +75,7 @@ function useLocalStorageState<T>(key: string, defaultValue: T, _overwriteDuringL
 }
 
 /**
- * 
+ * Store settings & progress in extension storage
  * @param key 
  * @param defaultValue 
  * @param overwriteDuringLoading if a write comes in when it was not loaded yet discard load
@@ -120,7 +128,7 @@ export function useExtensionStorageState<T>(key: string, defaultValue: T, overwr
     return [state, setState, loaded] as const;
 }
 
-export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek, videoid, storageType = StorageType.NoStorage }, ref) => {
+export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek, videoid, storageType = useNoStorageState }, ref) => {
     const videoRef = useRef<HTMLVideoElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
     const controlsRef = useRef<HTMLDivElement[]>([]);
@@ -139,21 +147,7 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek, 
     const [cues, setCues] = useState<VTTCue[]>([]);
     const [currentSubtitle, setCurrentSubtitle] = useState<string>("");
 
-    let useActiveStorageState: typeof useExtensionStorageState;
-
-    switch (storageType) {
-        case StorageType.LocalStorage:
-            useActiveStorageState = useLocalStorageState;
-            break;
-        case StorageType.ExtensionStorage:
-            useActiveStorageState = useExtensionStorageState;
-            break;
-        case StorageType.NoStorage:
-            useActiveStorageState = useNoStorageState;
-            break;
-        default:
-            useActiveStorageState = useLocalStorageState;
-    }
+    const useActiveStorageState = storageType;
 
     const [activeSubtitleId, setActiveSubtitleId] = useActiveStorageState<string | undefined>("hlsplayer-subtitle", undefined);
     const [currentTime, setCurrentTime, currentTimeLoaded] = useActiveStorageState("hlsplayer-playback-" + (videoid ? videoid : (Array.isArray(src) ? src[0].url : src)), 0);

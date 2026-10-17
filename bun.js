@@ -11,6 +11,7 @@ const DIST = "dist";
 const ZIP_PATH = `${DIST}/lecture-tube-player.zip`;
 const MANIFEST = `${SRC}/manifest.json`;
 const PLAYER_FRAME = `${SRC}/player-frame.html`;
+const EPISODE_INJECTOR = `${SRC}/episode-injector.js`;
 const ICONS = [`${SRC}/icon16.png`, `${SRC}/icon48.png`, `${SRC}/icon128.png`];
 const CSS_ENTRY = `${SRC}/index.css`;
 const CSS_DIST = `${DIST}/index.css`;
@@ -24,7 +25,7 @@ async function build() {
     // 1️⃣ process Tailwind CSS with PostCSS
     if (fs.existsSync(CSS_ENTRY)) {
         console.log("🖌️  Processing Tailwind CSS...");
-        await $`postcss ${CSS_ENTRY} -o ${CSS_DIST}`;
+        await $`npx postcss ${CSS_ENTRY} -o ${CSS_DIST}`;
     }
 
     // 2️⃣ bundle React content script
@@ -38,6 +39,7 @@ async function build() {
     console.log("📄 Copying manifest...");
     await Bun.write(`${DIST}/manifest.json`, Bun.file(MANIFEST));
     await Bun.write(`${DIST}/player-frame.html`, Bun.file(PLAYER_FRAME));
+    await Bun.write(`${DIST}/episode-injector.js`, Bun.file(EPISODE_INJECTOR));
 
     // 4️⃣ copy icons (if present)
     for (const icon of ICONS) {

@@ -1,6 +1,6 @@
 import { createRoot } from "react-dom/client";
 import { createRef } from 'react';
-import HLSPlayer, { PlayerHandle, StorageType } from "./HLSPlayer";
+import HLSPlayer, { PlayerHandle, useExtensionStorageState } from "./HLSPlayer";
 import { io } from 'socket.io-client';
 import { Episode } from "./types/episode";
 
@@ -66,7 +66,7 @@ let lastMouseEventSent = 0;
     if (!hlsStreams) throw new Error("Could not determine a playlist url.");
 
     console.log("VideoID", videoid);
-    reactRoot.render(<HLSPlayer ref={playerRef} onSeek={onSeek} src={hlsStreams} subtitles={subtitles} videoid={videoid} storageType={StorageType.ExtensionStorage} />);
+    reactRoot.render(<HLSPlayer ref={playerRef} onSeek={onSeek} src={hlsStreams} subtitles={subtitles} videoid={videoid} storageType={useExtensionStorageState} />);
     console.log("Rendered Player");
 
     let contentWidth: number;
@@ -77,6 +77,7 @@ let lastMouseEventSent = 0;
 
     function onSeek(playing: boolean, progress: number, speed: number) {
         console.log("Seek event:", playing, progress, speed);
+        // TODO: Sync Progress to WebStorage
         if (roomCode) {
             socket.emit('distribute-seek', { playing, progress, speed });
         }

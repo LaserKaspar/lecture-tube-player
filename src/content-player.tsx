@@ -6,8 +6,13 @@ link.rel = "stylesheet";
 link.href = chrome.runtime.getURL("index.css");
 document.head.appendChild(link);
 
-let pagedata: { episode: any, tugether: string | null } = {
-    episode: undefined,
+let resolveEpisode: (value: any) => void;
+const episodePromise = new Promise((resolve) => {
+    resolveEpisode = resolve;
+});
+
+let pagedata: { episode: Promise<any>, tugether: string | null } = {
+    episode: episodePromise,
     tugether: (() => {
         const params = new URLSearchParams(window.location.search);
         if (!params.get("tugether")) return null;
@@ -20,19 +25,11 @@ let pagedata: { episode: any, tugether: string | null } = {
  */
 function injectEpisodeReader() {
     const script = document.createElement("script");
-    script.textContent = `
-        (function() {
-            function sendEpisode() {
-                if (window.episode) {
-                    window.postMessage({ type: "SET_TUWEL_EPISODE_DATA_FROM_MAIN_PAGE", episode: window.episode }, "*");
-                }
-            }
-            sendEpisode();
-            window.addEventListener("load", sendEpisode);
-        })();
-    `;
+    script.src = browser.runtime.getURL("episode-injector.js");
+    script.onload = function() {
+        script.remove();
+    };
     document.documentElement.appendChild(script);
-    script.remove();
 }
 
 // Inject the episode reader immediately
@@ -41,20 +38,31 @@ injectEpisodeReader();
 /**
  * Listen for requests from the iframe to send episode data.
  */
-window.addEventListener("message", (event) => {
+window.addEventListener("message", async (event) => {
     // From the injected script that reads the episode on the current page.
     if (event.data?.type === "SET_TUWEL_EPISODE_DATA_FROM_MAIN_PAGE") {
         pagedata.episode = event.data.episode;
+        resolveEpisode(event.data.episode);
         console.log("Episode was found and set to", pagedata.episode);
         return
     }
 
     // pagedata request from injected iframe
     if (event.data?.type === "REQUEST_PAGE_DATA") {
-        // Attempt to read cached episode or fallback to window.episode
-        if (pagedata.episode === undefined) {
-            throw new Error("Page was not ready, and no episode is defined yet.")
+        try {
+            // Falls die Episode noch nicht da ist, kurz darauf warten (max. 5 Sek.)
+            if (pagedata.episode instanceof Promise) {
+                console.log("Waiting for episode data to become available...");
+                pagedata.episode = await Promise.race([
+                    pagedata.episode,
+                    new Promise((_, reject) => setTimeout(() => reject(new Error("Timeout")), 5000))
+                ]);
+            }
+        } catch (err) {
+            console.error("Page was not ready, and no episode is defined in time.", pagedata);
+            return;
         }
+
         console.log("Sending pagedata to iframe", pagedata.episode);
         
         const url = new URL(window.location.href);
