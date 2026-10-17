@@ -133,6 +133,7 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek, 
     const containerRef = useRef<HTMLDivElement>(null);
     const controlsRef = useRef<HTMLDivElement[]>([]);
     const clickTimeoutRef = useRef<number | null>(null);
+    const lastPointerTypeRef = useRef<string>("mouse");
     const hlsRef = useRef<Hls | null>(null);
     const inactivityTimeoutRef = useRef<number | null>(null);
     const userSeeked = useRef(true);
@@ -427,33 +428,45 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek, 
         }
     }
 
+    function isTargetControls(target: Node): boolean {
+        return controlsRef.current.some(control => control.contains(target))
+    }
+
     // Mouse move to show controls, with inactivity timer to hide
-    const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    const handlePointerMove = (e: React.PointerEvent) => {
         // When hovering controls
-        if (controlsRef.current.some(control => control.contains(e.target as Node))) {
+        if (e.pointerType === "mouse" && isTargetControls(e.target as Node)) {
             setShowControls(true);
             if (inactivityTimeoutRef.current) clearTimeout(inactivityTimeoutRef.current);
             return;
         }
 
-        // Hide when mouse doesn't move
-        setShowControls(true);
-        if (inactivityTimeoutRef.current) clearTimeout(inactivityTimeoutRef.current);
-
-        inactivityTimeoutRef.current = window.setTimeout(() => {
-            setShowControls(false);
-        }, 1000);
+        // Automatically hides when mouse doesn't move
+        if (e.pointerType === "mouse") {
+            timeoutControlsShow();
+            timeoutControlsHide();
+        }
     };
 
-    const handleMouseEnter = () => {
+    const timeoutControlsShow = () => {
         setShowControls(true);
         if (inactivityTimeoutRef.current) clearTimeout(inactivityTimeoutRef.current);
-    };
-
-    const handleMouseLeave = () => {
+    }
+    const timeoutControlsHide = (timeout?: number) => {
+        console.trace("hide");
         inactivityTimeoutRef.current = window.setTimeout(() => {
             setShowControls(false);
-        }, 1000);
+        }, timeout ?? 1000);
+    }
+
+    const handlePointerEnter = (e: React.PointerEvent) => {
+        if (e.pointerType === "mouse")
+            timeoutControlsShow()
+    };
+
+    const handlePointerLeave = (e: React.PointerEvent) => {
+        if (e.pointerType === "mouse")
+            timeoutControlsHide()
     };
 
     // Fullscreen change listener to sync state
@@ -482,24 +495,59 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek, 
         };
     }, []);
 
-    const handleClick = () => {
-        // Delay single click action slightly to detect if double click occurs
-        if (clickTimeoutRef.current) {
+    const handlePointerDown = (e: React.PointerEvent) => {
+        const pointerType = e.pointerType;
+        lastPointerTypeRef.current = pointerType;
+
+        // reset timer of single click
+        if (clickTimeoutRef.current !== null) {
             window.clearTimeout(clickTimeoutRef.current);
             clickTimeoutRef.current = null;
+
+            // Doubleclick occurred
+            console.log("Double Click/Tap", pointerType);
+            if (pointerType === "mouse") {
+                toggleFullscreen();
+            }
+            else if (pointerType === "touch") {
+                const rect = e.currentTarget.getBoundingClientRect();
+                const clickX = e.clientX - rect.left;
+                const elementWidth = rect.width;
+
+                if (clickX < elementWidth / 3) {
+                    seekLeft();
+                } else if (clickX < (elementWidth * 2) / 3) {
+                    togglePlay();
+                } else {
+                    seekRight();
+                }
+            }
+            return;
         }
-        clickTimeoutRef.current = window.setTimeout(() => {
-            togglePlay(); // single click action - toggle play/pause
-            clickTimeoutRef.current = null;
-        }, 250); // 250 ms delay, adjust as needed
+
+        if (e.pointerType === "touch") {
+            if (showControls && !isTargetControls(e.target as Node)) {
+                timeoutControlsHide(0);
+            }
+            else {
+                timeoutControlsShow();
+            }
+        }
     };
 
-    const handleDoubleClick = () => {
-        if (clickTimeoutRef.current) {
-            window.clearTimeout(clickTimeoutRef.current);
+    const handlePointerUp = (e: React.PointerEvent) => {
+        if (e.pointerType === "touch")
+            timeoutControlsHide(3000);
+    }
+
+    const handleClick = () => {
+        // wait for time to abort single click action should a double tap occur
+        clickTimeoutRef.current = window.setTimeout(() => {
+            if (lastPointerTypeRef.current === "mouse") {
+                togglePlay();
+            }
             clickTimeoutRef.current = null;
-        }
-        toggleFullscreen(); // double-click action - toggle fullscreen
+        }, 250);
     };
 
     // Play/pause toggle
@@ -516,7 +564,7 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek, 
 
     // Toggle fullscreen on container
     // User triggered
-    const toggleFullscreen = () => {
+    function toggleFullscreen() {
         if (!containerRef.current) return;
 
         if (!isFullscreen) {
@@ -613,13 +661,13 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek, 
                 // Left/Right arrows for seek 5 seconds
                 case "arrowleft":
                     e.preventDefault();
-                    videoRef.current.currentTime = Math.max(videoRef.current.currentTime - 5, 0);
+                    seekLeft()
                     userInteraction();
                     break;
 
                 case "arrowright":
                     e.preventDefault();
-                    videoRef.current.currentTime = Math.min(videoRef.current.currentTime + 5, videoRef.current.duration);
+                    seekRight();
                     userInteraction();
                     break;
 
@@ -640,6 +688,17 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek, 
         return () => window.removeEventListener("keydown", handleKeyDown);
     }, [isFullscreen, setSpeed, containerRef, videoRef, userInteraction]);
 
+    function seekLeft() {
+        if (!videoRef.current) return;
+        videoRef.current.currentTime = Math.max(videoRef.current.currentTime - 5, 0);
+    }
+
+    function seekRight() {
+        if (!videoRef.current) return;
+        videoRef.current.currentTime = Math.min(videoRef.current.currentTime + 5, videoRef.current.duration);
+    }
+
+
     const handleSourceChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
         setActiveSource(e.target.value);
     };
@@ -659,11 +718,12 @@ export default forwardRef<PlayerHandle, PlayerProps>(({ src, subtitles, onSeek, 
         <div
             ref={containerRef}
             className={`overflow-hidden relative w-full bg-black select-none flex justify-center items-center ${isFullscreen ? "fixed inset-0" : "rounded-lg"} ${isFullscreen && !showControls ? "cursor-none" : ""}`}
-            onMouseMove={handleMouseMove}
-            onMouseEnter={handleMouseEnter}
-            onMouseLeave={handleMouseLeave}
+            onPointerMove={handlePointerMove}
+            onPointerEnter={handlePointerEnter}
+            onPointerLeave={handlePointerLeave}
+            onPointerDown={handlePointerDown}
+            onPointerUp={handlePointerUp}
             onClick={handleClick}
-            onDoubleClick={handleDoubleClick}
             style={{ touchAction: "manipulation" }}
         >
             <video

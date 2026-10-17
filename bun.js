@@ -1,6 +1,4 @@
-#!/usr/bin/env bun
-
-import { $ } from "bun";
+import { $, file } from "bun";
 import fs from "fs";
 import path from "path";
 import { createWriteStream } from "fs";
@@ -9,6 +7,7 @@ import archiver from "archiver";
 const SRC = "src";
 const DIST = "dist";
 const ZIP_PATH = `${DIST}/lecture-tube-player.zip`;
+const XPI_PATH = `${DIST}/lecture-tube-player-mobile.xpi`;
 const MANIFEST = `${SRC}/manifest.json`;
 const PLAYER_FRAME = `${SRC}/player-frame.html`;
 const EPISODE_INJECTOR = `${SRC}/episode-injector.js`;
@@ -85,6 +84,10 @@ async function build() {
     });
 
     await zipPromise;
+
+    console.log("📦 Creating XPI...");
+    await Bun.write(XPI_PATH, file(ZIP_PATH));
+
     console.log(`✅ Done! Ready: ${ZIP_PATH}`);
 }
 

@@ -28,27 +28,34 @@ export default function TimelineSlider({ value, max, onChange, disabled }: Timel
             onChange(syntheticEvent);
     };
 
-    const handleMouseDown = (e: React.MouseEvent) => {
+    const handlePointerDown = (e: React.PointerEvent) => {
         if (disabled) return;
         setDragging(true);
         updateValue(e.clientX);
+
+        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     };
 
-    const handleMouseMove = (e: MouseEvent) => {
+    const handlePointerMove = (e: PointerEvent) => {
         if (!dragging) return;
         updateValue(e.clientX);
     };
 
-    const handleMouseUp = () => {
-        if (dragging) setDragging(false);
+    const handlePointerUp = (e: PointerEvent) => {
+        if (dragging) {
+            setDragging(false);
+            try {
+                (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+            } catch {}
+        }
     };
 
     useEffect(() => {
-        window.addEventListener("mousemove", handleMouseMove);
-        window.addEventListener("mouseup", handleMouseUp);
+        window.addEventListener("pointermove", handlePointerMove);
+        window.addEventListener("pointerup", handlePointerUp);
         return () => {
-            window.removeEventListener("mousemove", handleMouseMove);
-            window.removeEventListener("mouseup", handleMouseUp);
+            window.removeEventListener("pointermove", handlePointerMove);
+            window.removeEventListener("pointerup", handlePointerUp);
         };
     }, [dragging]);
 
@@ -58,7 +65,7 @@ export default function TimelineSlider({ value, max, onChange, disabled }: Timel
         <div
             ref={trackRef}
             className={`flex-grow relative h-5 cursor-pointer ${disabled ? "opacity-50 pointer-events-none" : ""}`}
-            onMouseDown={handleMouseDown}
+            onPointerDown={handlePointerDown}
         >
             {/* Track */}
             <div className="absolute w-full h-1 rounded-lg bg-gray-500 mt-2" />
